@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<div class="actions"><div><h1>Users</h1><p class="lead">{{ total }} account{{ '' if total == 1 else 's' }}</p></div>
+  <a class="btn" href="{{ url_for('admin.create_user') }}">Add user</a></div>
+<form class="card filters" method="get" action="{{ url_for('admin.users') }}">
+  <div><label for="role">Role</label><select id="role" name="role"><option value="">All</option>
+    {% for r in ('student', 'staff', 'admin') %}<option value="{{ r }}" {{ 'selected' if args.get('role') == r }}>{{ r }}</option>{% endfor %}</select></div>
+  <div><button class="btn btn-sm" type="submit">Filter</button></div>
+</form>
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Student ID</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead>
+  <tbody>{% for u in users %}
+    <tr><td>{{ u.full_name }}</td><td>{{ u.email }}</td><td><span class="badge badge-role">{{ u.role }}</span></td>
+      <td>{{ u.student_id or '-' }}</td><td>{{ 'Active' if u.is_active else 'Disabled' }}</td>
+      <td>{{ u.last_login_at|dt if u.last_login_at else 'Never' }}</td>
+      <td><a href="{{ url_for('admin.user_detail', user_id=u.id) }}">Manage</a></td></tr>{% endfor %}
+  </tbody></table></div>
+  {{ pager(page, pages, 'admin.users', args) }}
+</div>
+{% endblock %}
