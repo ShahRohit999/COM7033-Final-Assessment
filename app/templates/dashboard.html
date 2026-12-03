@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Welcome, {{ current_user.full_name }}</h1>
+<p class="lead">
+  {% if current_user.role == 'student' %}Your support requests at a glance.
+  {% elif current_user.role == 'staff' %}Support team workload overview.
+  {% else %}System administration overview.{% endif %}
+</p>
+
+<div class="grid grid-3">
+  {% for s in STATUSES %}
+  <div class="card stat"><div class="num">{{ counts[s] }}</div><div class="label">{{ s }}{% if current_user.role != 'student' %} (all active cases){% endif %}</div></div>
+  {% endfor %}
+  {% if current_user.role == 'staff' %}
+  <div class="card stat"><div class="num">{{ unassigned }}</div><div class="label">Unassigned open cases</div></div>
+  <div class="card stat"><div class="num">{{ mine['New'] + mine['In Progress'] + mine['Awaiting Student'] }}</div><div class="label">Open cases assigned to you</div></div>
+  {% endif %}
+  {% if current_user.role == 'admin' %}
+  <div class="card stat"><div class="num">{{ users['student'] }} / {{ users['staff'] }} / {{ users['admin'] }}</div><div class="label">Active students / staff / admins</div></div>
+  <div class="card stat"><div class="num">{{ audit_count }}</div>
+    <div class="label">Audit entries - chain {% if audit_ok %}<strong>verified</strong>{% else %}<strong>FAILED</strong>{% endif %}</div></div>
+  {% endif %}
+</div>
+
+{% if current_user.role == 'student' %}
+<div class="card">
+  <h2>Recent requests</h2>
+  {% if recent %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Reference</th><th>Title</th><th>Status</th><th>Updated</th></tr></thead>
+    <tbody>{% for r in recent %}
+      <tr><td><a href="{{ url_for('cases.view', case_id=r.id) }}">{{ r.id|ref }}</a></td><td>{{ r.title }}</td>
+      <td>{{ status_badge(r.status) }}</td><td>{{ r.updated_at|dt }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  {% else %}<p class="muted">You have not submitted any requests yet.</p>{% endif %}
+  <div class="actions"><a class="btn" href="{{ url_for('cases.new') }}">Submit a new request</a>
+  <a class="btn btn-secondary" href="{{ url_for('cases.index') }}">View all</a></div>
+</div>
+{% else %}
+<div class="actions"><a class="btn" href="{{ url_for('cases.index') }}">Open case queue</a>
+  {% if current_user.role == 'admin' %}<a class="btn btn-secondary" href="{{ url_for('admin.users') }}">Manage users</a>
+  <a class="btn btn-secondary" href="{{ url_for('admin.audit_log') }}">Review audit log</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}
