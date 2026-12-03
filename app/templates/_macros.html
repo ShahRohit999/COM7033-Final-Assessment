@@ -1,0 +1,21 @@
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro status_badge(status) %}<span class="badge status-{{ status|lower|replace(' ', '-') }}">{{ status }}</span>{% endmacro %}
+
+{% macro priority_badge(priority) %}<span class="badge prio-{{ priority|lower }}">{{ priority }}</span>{% endmacro %}
+
+{% macro errors(items) %}
+  {% if items %}
+  <div class="alert alert-error" role="alert"><ul>{% for e in items %}<li>{{ e }}</li>{% endfor %}</ul></div>
+  {% endif %}
+{% endmacro %}
+
+{% macro pager(page, pages, endpoint, args) %}
+  {% if pages > 1 %}
+  <nav class="pager" aria-label="Pagination">
+    {% if page > 1 %}<a href="{{ url_for(endpoint, page=page-1, **args) }}">&larr; Previous</a>{% endif %}
+    <span class="current">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a href="{{ url_for(endpoint, page=page+1, **args) }}">Next &rarr;</a>{% endif %}
+  </nav>
+  {% endif %}
+{% endmacro %}

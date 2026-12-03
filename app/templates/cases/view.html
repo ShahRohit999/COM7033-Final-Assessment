@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, status_badge, priority_badge %}
+{% block title %}{{ case.id|ref }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{{ url_for('cases.index') }}">&larr; Back to {{ 'my requests' if current_user.role == 'student' else 'case queue' }}</a></p>
+<h1>{{ case.id|ref }}{% if title %}: {{ title }}{% endif %}</h1>
+<p>{{ status_badge(case.status) }} {% if current_user.role != 'student' %}{{ priority_badge(case.priority) }}{% endif %}
+  {% if case.is_archived %}<span class="badge badge-archived">Archived</span>{% endif %}</p>
+
+<div class="grid grid-2">
+  <div>
+    <div class="card">
+      <h2>Request</h2>
+      {% if show_content %}
+        <p class="prose">{{ description }}</p>
+      {% else %}
+        <div class="alert alert-info">Case content is hidden from administrators. Administrators manage assignment and retention only.</div>
+      {% endif %}
+      <hr>
+      <dl class="meta">
+        <dt>Student</dt><dd>{{ student.full_name }} ({{ student.student_id }})</dd>
+        <dt>Course</dt><dd>{{ student.course }}</dd>
+        <dt>Category</dt><dd>{{ case.category }}</dd>
+        <dt>Submitted</dt><dd>{{ case.submitted_at|dt }}</dd>
+        <dt>Last updated</dt><dd>{{ case.updated_at|dt }}</dd>
+        <dt>Assigned to</dt><dd>{{ assigned.full_name if assigned else 'Not yet assigned' }}</dd>
+      </dl>
+      {% if can_edit or can_withdraw %}
+      <div class="actions">
+        {% if can_edit %}<a class="btn btn-secondary btn-sm" href="{{ url_for('cases.edit', case_id=case.id) }}">Edit request</a>{% endif %}
+        {% if can_withdraw %}
+        <form method="post" action="{{ url_for('cases.withdraw', case_id=case.id) }}">{{ csrf() }}
+          <button class="btn btn-danger btn-sm" type="submit">Withdraw request</button></form>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    {% if show_content %}
+    <div class="card">
+      <h2>Conversation</h2>
+      {% for m in messages %}
+        <div class="msg from-{{ 'staff' if m.role == 'staff' else 'student' }}">
+          <header><strong>{{ m.author }}</strong> <span class="badge badge-role">{{ m.role }}</span> &middot; {{ m.created_at|dt }}</header>
+          <div class="prose">{{ m.body }}</div>
+        </div>
+      {% else %}<p class="muted">No replies yet.</p>{% endfor %}
+      {% if can_reply %}
+      <form method="post" action="{{ url_for('cases.reply', case_id=case.id) }}">{{ csrf() }}
+        <label for="body">Add a reply</label>
+        <textarea id="body" name="body" required maxlength="5000"></textarea>
+        <div class="actions"><button class="btn" type="submit">Send reply</button></div>
+      </form>
+      {% elif case.status == 'Closed' and current_user.role == 'student' %}
+        <p class="muted small">This request is closed. Submit a new request if you need further help.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% if current_user.role in ('staff', 'admin') %}
+  <aside>
+    <div class="card staff-only">
+      <h2>Manage case</h2>
+      {% if case.is_archived %}
+        <p class="muted">Archived cases are read-only.</p>
+      {% else %}
+      <form method="post" action="{{ url_for('cases.manage', case_id=case.id) }}">{{ csrf() }}
+        {% if current_user.role == 'staff' %}
+        <label for="status">Status</label>
+        <select id="status" name="status">{% for s in STATUSES %}<option {{ 'selected' if s == case.status }}>{{ s }}</option>{% endfor %}</select>
+        <label for="priority">Priority</label>
+        <select id="priority" name="priority">{% for p in PRIORITIES %}<option {{ 'selected' if p == case.priority }}>{{ p }}</option>{% endfor %}</select>
+        {% endif %}
+        <label for="assigned_staff_id">Assigned staff</label>
+        <select id="assigned_staff_id" name="assigned_staff_id">
+          <option value="">Unassigned</option>
+          {% for s in staff_list %}<option value="{{ s.id }}" {{ 'selected' if s.id == case.assigned_staff_id }}>{{ s.full_name }}</option>{% endfor %}
+        </select>
+        <div class="actions"><button class="btn btn-sm" type="submit">Save</button></div>
+      </form>
+      {% endif %}
+      <hr>
+      <form method="post" action="{{ url_for('cases.archive', case_id=case.id) }}">{{ csrf() }}
+        {% if case.is_archived %}<input type="hidden" name="action" value="restore">
+          <button class="btn btn-secondary btn-sm" type="submit">Restore case</button>
+        {% else %}<input type="hidden" name="action" value="archive">
+          <button class="btn btn-secondary btn-sm" type="submit">Archive (closed cases only)</button>{% endif %}
+      </form>
+    </div>
+
+    {% if current_user.role == 'staff' %}
+    <div class="card staff-only">
+      <h2>Internal notes</h2>
+      <p class="muted small">Staff only. Never shown to the student.</p>
+      {% for n in notes %}
+        <div class="note"><div class="small muted"><strong>{{ n.author }}</strong> &middot; {{ n.created_at|dt }}</div>
+          <div class="prose">{{ n.body }}</div></div>
+      {% else %}<p class="muted">No notes yet.</p>{% endfor %}
+      {% if not case.is_archived %}
+      <form method="post" action="{{ url_for('cases.add_note', case_id=case.id) }}">{{ csrf() }}
+        <label for="note">Add note</label>
+        <textarea id="note" name="note" required maxlength="5000"></textarea>
+        <div class="actions"><button class="btn btn-sm" type="submit">Save note</button></div>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if current_user.role == 'admin' and case.is_archived %}
+    <div class="card staff-only">
+      <h2>Permanent deletion</h2>
+      <p class="muted small">Irreversible. Removes the case, replies and notes. Type DELETE and confirm your password.</p>
+      <form method="post" action="{{ url_for('admin.purge_case', case_id=case.id) }}">{{ csrf() }}
+        <label for="confirm">Type DELETE</label><input id="confirm" name="confirm" type="text" autocomplete="off" required>
+        <label for="pw">Your password</label><input id="pw" name="password" type="password" autocomplete="current-password" required>
+        <div class="actions"><button class="btn btn-danger btn-sm" type="submit">Delete permanently</button></div>
+      </form>
+    </div>
+    {% endif %}
+  </aside>
+  {% endif %}
+</div>
+{% endblock %}
