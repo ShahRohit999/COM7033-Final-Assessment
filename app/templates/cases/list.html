@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, priority_badge, pager %}
+{% block title %}{{ 'My requests' if current_user.role == 'student' else 'Case queue' }}{% endblock %}
+{% block content %}
+<div class="actions">
+  <div><h1>{{ 'My support requests' if current_user.role == 'student' else 'Case queue' }}</h1>
+  <p class="lead">{{ total }} case{{ '' if total == 1 else 's' }}</p></div>
+  {% if current_user.role == 'student' %}<a class="btn" href="{{ url_for('cases.new') }}">New request</a>{% endif %}
+</div>
+
+{% if current_user.role != 'student' %}
+<form class="card filters" method="get" action="{{ url_for('cases.index') }}">
+  <div><label for="status">Status</label><select id="status" name="status"><option value="">All</option>
+    {% for s in STATUSES %}<option value="{{ s }}" {{ 'selected' if args.get('status') == s }}>{{ s }}</option>{% endfor %}</select></div>
+  <div><label for="category">Category</label><select id="category" name="category"><option value="">All</option>
+    {% for c in CATEGORIES %}<option value="{{ c }}" {{ 'selected' if args.get('category') == c }}>{{ c }}</option>{% endfor %}</select></div>
+  <div><label for="assigned">Assignment</label><select id="assigned" name="assigned"><option value="">Anyone</option>
+    {% if current_user.role == 'staff' %}<option value="me" {{ 'selected' if args.get('assigned') == 'me' }}>Assigned to me</option>{% endif %}
+    <option value="unassigned" {{ 'selected' if args.get('assigned') == 'unassigned' }}>Unassigned</option></select></div>
+  <div><label class="check"><input type="checkbox" name="archived" value="1" {{ 'checked' if args.get('archived') }}> Include archived</label></div>
+  <div><button class="btn btn-sm" type="submit">Filter</button></div>
+</form>
+{% endif %}
+
+<div class="card">
+  {% if items %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Ref</th><th>Title</th>{% if current_user.role != 'student' %}<th>Student</th>{% endif %}
+      <th>Category</th><th>Status</th>{% if current_user.role != 'student' %}<th>Priority</th><th>Assigned</th>{% endif %}<th>Updated</th></tr></thead>
+    <tbody>
+    {% for c in items %}
+      <tr>
+        <td><a href="{{ url_for('cases.view', case_id=c.id) }}">{{ c.id|ref }}</a></td>
+        <td>{% if c.title %}{{ c.title }}{% else %}<span class="muted">Content hidden</span>{% endif %}
+          {% if c.archived %}<span class="badge badge-archived">Archived</span>{% endif %}</td>
+        {% if current_user.role != 'student' %}<td>{{ c.student.full_name if c.student else '-' }}</td>{% endif %}
+        <td>{{ c.category }}</td><td>{{ status_badge(c.status) }}</td>
+        {% if current_user.role != 'student' %}<td>{{ priority_badge(c.priority) }}</td>
+          <td>{{ c.assigned.full_name if c.assigned else 'Unassigned' }}</td>{% endif %}
+        <td>{{ c.updated_at|dt }}</td>
+      </tr>
+    {% endfor %}
+    </tbody></table></div>
+  {{ pager(page, pages, 'cases.index', args) }}
+  {% else %}<p class="muted">No cases found.</p>{% endif %}
+</div>
+{% endblock %}
