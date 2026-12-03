@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, errors as show_errors %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<div class="form-narrow card">
+  {% set portal = request.args.get('as') if request.args.get('as') in ('student', 'staff', 'admin') else None %}
+  <h1>{{ {'student': 'Student sign in', 'staff': 'Staff sign in', 'admin': 'Administrator sign in'}[portal] if portal else 'Sign in' }}</h1>
+  <p class="lead">{% if portal == 'staff' %}Use your staff account to manage cases.{% elif portal == 'admin' %}Use your administrator account.{% else %}Access your support requests.{% endif %} Students, staff and administrators all sign in here.</p>
+  {{ show_errors(errors) }}
+  <form method="post" action="{{ url_for('auth.login') }}" autocomplete="on">
+    {{ csrf() }}
+    <label for="email">Email address</label>
+    <input id="email" name="email" type="email" value="{{ email }}" required autocomplete="username" maxlength="254">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" required autocomplete="current-password" maxlength="129">
+    <div class="actions"><button class="btn" type="submit">Sign in</button>
+    <a href="{{ url_for('auth.register') }}">Create an account</a></div>
+  </form>
+</div>
+{% if demo_accounts %}
+<div class="form-narrow card demo-panel">
+  <h2>Demo accounts</h2>
+  <p class="lead">Development mode only. These accounts have public passwords and are never created in production.</p>
+  <table>
+    <thead><tr><th>Role</th><th>Email</th><th>Password</th></tr></thead>
+    <tbody>
+    {% for d_role, d_email, d_pw in demo_accounts %}
+      <tr><td>{{ d_role|capitalize }}</td><td><code>{{ d_email }}</code></td><td><code>{{ d_pw }}</code></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

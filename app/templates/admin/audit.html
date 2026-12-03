@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<div class="actions"><div><h1>Audit log</h1><p class="lead">{{ total }} entr{{ 'y' if total == 1 else 'ies' }} &middot; append-only, hash-chained</p></div>
+  <a class="btn btn-secondary" href="{{ url_for('admin.audit_verify') }}">Verify integrity</a></div>
+<form class="card filters" method="get" action="{{ url_for('admin.audit_log') }}">
+  <div><label for="action">Action</label><select id="action" name="action"><option value="">All</option>
+    {% for a in actions %}<option value="{{ a }}" {{ 'selected' if a == action }}>{{ a }}</option>{% endfor %}</select></div>
+  <div><label for="outcome">Outcome</label><select id="outcome" name="outcome"><option value="">All</option>
+    {% for o in ('success', 'failure', 'denied') %}<option value="{{ o }}" {{ 'selected' if o == outcome }}>{{ o }}</option>{% endfor %}</select></div>
+  <div><button class="btn btn-sm" type="submit">Filter</button></div>
+</form>
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>#</th><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Target</th><th>Outcome</th><th>IP</th><th>Detail</th></tr></thead>
+  <tbody>{% for r in rows %}
+    <tr><td>{{ r.id }}</td><td>{{ r.ts|dt }}</td><td>{{ (r.actor_role ~ ' #' ~ r.actor_id) if r.actor_id else '-' }}</td>
+      <td>{{ r.action }}</td><td>{{ (r.target_type ~ ' ' ~ r.target_id) if r.target_type else '-' }}</td>
+      <td>{{ r.outcome }}</td><td>{{ r.ip or '-' }}</td><td>{{ r.detail or '' }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {{ pager(page, pages, 'admin.audit_log', args) }}
+</div>
+{% endblock %}

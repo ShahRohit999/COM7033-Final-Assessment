@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, errors as show_errors %}
+{% block title %}Register{% endblock %}
+{% block content %}
+<div class="form-narrow card">
+  <h1>Create your account</h1>
+  <p class="lead">For current students. Staff accounts are created by an administrator.</p>
+  {{ show_errors(errors) }}
+  <form method="post" action="{{ url_for('auth.register') }}">
+    {{ csrf() }}
+    <label for="full_name">Full name</label>
+    <input id="full_name" name="full_name" type="text" value="{{ form.full_name }}" required maxlength="100" autocomplete="name">
+    <label for="email">University email</label>
+    <input id="email" name="email" type="email" value="{{ form.email }}" required maxlength="254" autocomplete="email">
+    <div class="form-row">
+      <div><label for="student_id">Student ID</label>
+      <input id="student_id" name="student_id" type="text" value="{{ form.student_id }}" required maxlength="12"></div>
+      <div><label for="course">Course</label>
+      <input id="course" name="course" type="text" value="{{ form.course }}" required maxlength="120"></div>
+    </div>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password">
+    <p class="hint">At least 12 characters. A passphrase of several words works well. Avoid common passwords and your own name.</p>
+    <label for="password_confirm">Confirm password</label>
+    <input id="password_confirm" name="password_confirm" type="password" required autocomplete="new-password">
+    <div class="actions"><button class="btn" type="submit">Create account</button>
+    <a href="{{ url_for('auth.login') }}">I already have an account</a></div>
+  </form>
+</div>
+{% endblock %}

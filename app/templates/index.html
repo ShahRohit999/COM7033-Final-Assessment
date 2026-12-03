@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Welcome{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Support, when you need it.</h1>
+  <p>Tell the Student Support Service what is going on - academic, financial, wellbeing, disability or accommodation - and track your request in one confidential place.</p>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('auth.register') }}">Create an account</a>
+    <a class="btn btn-secondary" href="{{ url_for('auth.login') }}">Sign in</a>
+  </div>
+</section>
+<h2 class="portal-title">Choose how you sign in</h2>
+<div class="grid grid-3 portals">
+  <div class="card feature"><h3>Student</h3><p class="muted">Submit and track your support requests.</p>
+    <div class="actions"><a class="btn" href="{{ url_for('auth.login', **{'as': 'student'}) }}">Student sign in</a>
+    <a href="{{ url_for('auth.register') }}">Register</a></div></div>
+  <div class="card feature"><h3>Support staff</h3><p class="muted">Work the case queue and reply to students.</p>
+    <div class="actions"><a class="btn" href="{{ url_for('auth.login', **{'as': 'staff'}) }}">Staff sign in</a></div></div>
+  <div class="card feature"><h3>Administrator</h3><p class="muted">Manage users and review the audit log.</p>
+    <div class="actions"><a class="btn" href="{{ url_for('auth.login', **{'as': 'admin'}) }}">Admin sign in</a></div></div>
+</div>
+<div class="grid grid-3">
+  <div class="card feature"><h3>Confidential by design</h3><p class="muted">Your request text is encrypted at rest and only visible to you and the support team.</p></div>
+  <div class="card feature"><h3>Track every step</h3><p class="muted">See your case status and replies from staff without chasing emails.</p></div>
+  <div class="card feature"><h3>Accountable service</h3><p class="muted">Every access to a case is recorded in a tamper-evident audit trail.</p></div>
+</div>
+{% endblock %}

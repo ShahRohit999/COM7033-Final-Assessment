@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, errors as show_errors %}
+{% block title %}{{ 'Edit request' if editing else 'New request' }}{% endblock %}
+{% block content %}
+<div class="card card-wide">
+  <h1>{{ 'Edit your request' if editing else 'Submit a support request' }}</h1>
+  <p class="lead">Share as much detail as you are comfortable with. Only you and the support team can read this.</p>
+  {{ show_errors(errors) }}
+  <form method="post" action="{{ url_for('cases.edit', case_id=case_id) if editing else url_for('cases.new') }}">
+    {{ csrf() }}
+    <label for="category">Category</label>
+    <select id="category" name="category" required>
+      <option value="">Choose a category...</option>
+      {% for c in CATEGORIES %}<option value="{{ c }}" {{ 'selected' if form.get('category') == c }}>{{ c }}</option>{% endfor %}
+    </select>
+    <label for="title">Short title</label>
+    <input id="title" name="title" type="text" required minlength="5" maxlength="120" value="{{ form.get('title', '') }}">
+    <label for="description">Describe what you need</label>
+    <textarea id="description" name="description" required minlength="20" maxlength="5000">{{ form.get('description', '') }}</textarea>
+    <p class="hint">20-5000 characters. Please do not include passwords or bank details.</p>
+    <div class="actions"><button class="btn" type="submit">{{ 'Save changes' if editing else 'Submit request' }}</button>
+    <a class="btn btn-secondary" href="{{ url_for('cases.view', case_id=case_id) if editing else url_for('cases.index') }}">Cancel</a></div>
+  </form>
+</div>
+{% endblock %}
