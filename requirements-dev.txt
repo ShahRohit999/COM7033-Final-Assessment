@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest==9.1.1
+# Browser end-to-end test. After installing run once:  playwright install chromium
+playwright==1.63.0

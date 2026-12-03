@@ -1,0 +1,25 @@
+# Secrets and runtime data - NEVER commit
+instance/
+.env
+*.env
+*.db
+*.sqlite3
+dev_keys.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Build output
+dist/
+*.zip
