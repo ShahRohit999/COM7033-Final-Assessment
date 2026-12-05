@@ -1,0 +1,20 @@
+# NOTE: written but not run in the authoring environment (no Docker). Test in staging.
+# Usage: copy .env.example to prod.env, fill secrets, then:  docker compose up --build
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes: [mongo_data:/data/db]
+    # Not published to the host: only the app container can reach it.
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: prod.env
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+    depends_on: [mongo]
+    ports: ["8000:8000"]
+    volumes: [app_instance:/app/instance]   # SQLite users.db and audit.db
+volumes:
+  mongo_data:
+  app_instance:

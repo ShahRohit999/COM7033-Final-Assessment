@@ -13,4 +13,5 @@ if __name__ == "__main__":
                 seed_demo_data()
                 print("First run: demo data created.")
             print_demo_accounts()
+    print("Case storage:", app.extensions["case_store"].label)
     app.run(host="127.0.0.1", port=5000, debug=False)  # never enable debug on a system holding real data

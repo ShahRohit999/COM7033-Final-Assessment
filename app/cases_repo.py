@@ -1,132 +1,155 @@
-"""Data access for the cases database. Sensitive text arrives here already encrypted."""
-from .constants import STATUSES
-from .db import get_db
+"""Data access for support cases (MongoDB documents, or the embedded fallback - see docstore.py).
+
+A case is one document with its replies (``messages``) and internal ``notes`` embedded. Sensitive text arrives
+here already encrypted. The function names are the same as the original SQLite version, so routes are unchanged.
+"""
+from flask import current_app
+
+from .constants import PRIORITIES, STATUSES
 from .utils import now_iso
 
+PRIORITY_RANK = {p: i for i, p in enumerate(("Urgent", "High", "Normal", "Low"))}
 
-def _db():
-    return get_db("cases")
+
+def store():
+    return current_app.extensions["case_store"]
 
 
 def create_case(student_user_id, category, title_enc, description_enc) -> int:
     now = now_iso()
-    db = _db()
-    with db:
-        cur = db.execute(
-            "INSERT INTO cases (student_user_id, category, title_enc, description_enc, submitted_at, updated_at)"
-            " VALUES (?,?,?,?,?,?)", (student_user_id, category, title_enc, description_enc, now, now))
-    return cur.lastrowid
+    return store().insert({
+        "student_user_id": student_user_id, "category": category,
+        "title_enc": title_enc, "description_enc": description_enc,
+        "priority": "Normal", "priority_rank": PRIORITY_RANK["Normal"],
+        "status": "New", "assigned_staff_id": None,
+        "decision": "Pending", "decision_reason_enc": None, "decided_by": None, "decided_at": None,
+        "submitted_at": now, "updated_at": now, "is_archived": False,
+        "messages": [], "notes": [],
+    })
 
 
 def get_case(case_id):
-    return _db().execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
+    return store().get(case_id)
 
 
-def list_cases(*, student_user_id=None, status=None, category=None, assigned_staff_id=None,
-               unassigned=False, include_archived=False, limit=15, offset=0, priority_first=False):
-    """Filtered, paginated listing. WHERE fragments are constants; every value is a bound parameter."""
-    where, params = [], []
+def _filter(*, student_user_id=None, status=None, category=None, assigned_staff_id=None, unassigned=False,
+            decision=None, include_archived=False, open_only=False):
+    flt = {}
     if student_user_id is not None:
-        where.append("student_user_id = ?")
-        params.append(student_user_id)
+        flt["student_user_id"] = student_user_id
     if status:
-        where.append("status = ?")
-        params.append(status)
+        flt["status"] = status
+    elif open_only:
+        flt["status"] = {"$ne": "Closed"}
     if category:
-        where.append("category = ?")
-        params.append(category)
+        flt["category"] = category
     if assigned_staff_id is not None:
-        where.append("assigned_staff_id = ?")
-        params.append(assigned_staff_id)
+        flt["assigned_staff_id"] = assigned_staff_id
     if unassigned:
-        where.append("assigned_staff_id IS NULL")
+        flt["assigned_staff_id"] = None
+    if decision:
+        flt["decision"] = decision
     if not include_archived:
-        where.append("is_archived = 0")
-    clause = ("WHERE " + " AND ".join(where)) if where else ""
-    order = ("CASE priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1 WHEN 'Normal' THEN 2 ELSE 3 END, "
-             "updated_at DESC, id DESC") if priority_first else "updated_at DESC, id DESC"
-    total = _db().execute(f"SELECT COUNT(*) FROM cases {clause}", params).fetchone()[0]
-    rows = _db().execute(f"SELECT * FROM cases {clause} ORDER BY {order} LIMIT ? OFFSET ?",
-                         [*params, limit, offset]).fetchall()
-    return rows, total
+        flt["is_archived"] = False
+    return flt
+
+
+def list_cases(*, student_user_id=None, status=None, category=None, assigned_staff_id=None, unassigned=False,
+               decision=None, include_archived=False, limit=15, offset=0, priority_first=False):
+    flt = _filter(student_user_id=student_user_id, status=status, category=category,
+                  assigned_staff_id=assigned_staff_id, unassigned=unassigned, decision=decision,
+                  include_archived=include_archived)
+    sort = ([("priority_rank", 1), ("updated_at", -1), ("id", -1)] if priority_first
+            else [("updated_at", -1), ("id", -1)])
+    return store().find(flt, sort, offset, limit), store().count(flt)
 
 
 def status_counts(*, student_user_id=None, assigned_staff_id=None):
-    where, params = ["is_archived = 0"], []
-    if student_user_id is not None:
-        where.append("student_user_id = ?")
-        params.append(student_user_id)
-    if assigned_staff_id is not None:
-        where.append("assigned_staff_id = ?")
-        params.append(assigned_staff_id)
-    rows = _db().execute(
-        f"SELECT status, COUNT(*) AS n FROM cases WHERE {' AND '.join(where)} GROUP BY status", params)
-    counts = {s: 0 for s in STATUSES}
-    counts.update({r["status"]: r["n"] for r in rows})
+    counts = {}
+    for s in STATUSES:
+        counts[s] = store().count(_filter(student_user_id=student_user_id, assigned_staff_id=assigned_staff_id,
+                                          status=s))
     return counts
 
 
 def count_unassigned_open() -> int:
-    return _db().execute("SELECT COUNT(*) FROM cases WHERE assigned_staff_id IS NULL AND is_archived = 0"
-                         " AND status != 'Closed'").fetchone()[0]
+    return store().count(_filter(unassigned=True, open_only=True))
+
+
+def count_pending_decisions() -> int:
+    """Open, non-archived requests that staff have not yet approved or rejected."""
+    return store().count(_filter(decision="Pending", open_only=True))
+
+
+def count_open_for_staff(staff_id) -> int:
+    return store().count(_filter(assigned_staff_id=staff_id, open_only=True))
+
+
+def student_has_cases(student_user_id) -> bool:
+    return store().count({"student_user_id": student_user_id}) > 0
+
+
+def _set(case_id, **fields):
+    store().update(case_id, set={**fields, "updated_at": now_iso()})
 
 
 def update_student_fields(case_id, category, title_enc, description_enc):
-    with _db() as db:
-        db.execute("UPDATE cases SET category = ?, title_enc = ?, description_enc = ?, updated_at = ? WHERE id = ?",
-                   (category, title_enc, description_enc, now_iso(), case_id))
+    """Edit the request text. Used by the student (while New) and by staff/admin corrections."""
+    _set(case_id, category=category, title_enc=title_enc, description_enc=description_enc)
 
 
 def set_status(case_id, status):
-    with _db() as db:
-        db.execute("UPDATE cases SET status = ?, updated_at = ? WHERE id = ?", (status, now_iso(), case_id))
+    assert status in STATUSES
+    _set(case_id, status=status)
 
 
 def set_priority(case_id, priority):
-    with _db() as db:
-        db.execute("UPDATE cases SET priority = ?, updated_at = ? WHERE id = ?", (priority, now_iso(), case_id))
+    assert priority in PRIORITIES
+    _set(case_id, priority=priority, priority_rank=PRIORITY_RANK[priority])
 
 
 def set_assigned(case_id, staff_id):
-    with _db() as db:
-        db.execute("UPDATE cases SET assigned_staff_id = ?, updated_at = ? WHERE id = ?",
-                   (staff_id, now_iso(), case_id))
+    _set(case_id, assigned_staff_id=staff_id)
 
 
 def set_archived(case_id, archived: bool):
-    with _db() as db:
-        db.execute("UPDATE cases SET is_archived = ?, updated_at = ? WHERE id = ?",
-                   (int(archived), now_iso(), case_id))
+    _set(case_id, is_archived=bool(archived))
+
+
+def set_decision(case_id, decision, reason_enc, decided_by):
+    """Record the approve/reject decision (decision 'Pending' reopens it and clears the reason)."""
+    pending = decision == "Pending"
+    _set(case_id, decision=decision, decision_reason_enc=None if pending else reason_enc,
+         decided_by=None if pending else decided_by, decided_at=None if pending else now_iso())
 
 
 def touch(case_id):
-    with _db() as db:
-        db.execute("UPDATE cases SET updated_at = ? WHERE id = ?", (now_iso(), case_id))
+    _set(case_id)
 
 
 def add_message(case_id, author_id, author_role, body_enc):
-    with _db() as db:
-        db.execute("INSERT INTO case_messages (case_id, author_id, author_role, body_enc, created_at)"
-                   " VALUES (?,?,?,?,?)", (case_id, author_id, author_role, body_enc, now_iso()))
-        db.execute("UPDATE cases SET updated_at = ? WHERE id = ?", (now_iso(), case_id))
+    now = now_iso()
+    store().update(case_id, set={"updated_at": now},
+                   push={"messages": {"author_id": author_id, "author_role": author_role,
+                                      "body_enc": body_enc, "created_at": now}})
 
 
 def list_messages(case_id):
-    return _db().execute("SELECT * FROM case_messages WHERE case_id = ? ORDER BY id", (case_id,)).fetchall()
+    case = get_case(case_id)
+    return case["messages"] if case else []
 
 
 def add_note(case_id, author_id, note_enc):
-    with _db() as db:
-        db.execute("INSERT INTO internal_notes (case_id, author_id, note_enc, created_at) VALUES (?,?,?,?)",
-                   (case_id, author_id, note_enc, now_iso()))
-        db.execute("UPDATE cases SET updated_at = ? WHERE id = ?", (now_iso(), case_id))
+    now = now_iso()
+    store().update(case_id, set={"updated_at": now},
+                   push={"notes": {"author_id": author_id, "note_enc": note_enc, "created_at": now}})
 
 
 def list_notes(case_id):
-    return _db().execute("SELECT * FROM internal_notes WHERE case_id = ? ORDER BY id", (case_id,)).fetchall()
+    case = get_case(case_id)
+    return case["notes"] if case else []
 
 
 def purge_case(case_id):
-    """Permanent deletion (messages and notes cascade). Caller must enforce authorisation."""
-    with _db() as db:
-        db.execute("DELETE FROM cases WHERE id = ?", (case_id,))
+    """Permanent deletion (messages and notes are embedded, so they go with it). Caller enforces authorisation."""
+    store().delete(case_id)

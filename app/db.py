@@ -1,12 +1,13 @@
 """Database layer.
 
-Three *separate* SQLite databases are used (least privilege / blast-radius reduction):
+Hybrid persistence, with separate stores for separate trust levels (least privilege / blast-radius reduction):
 
-* users.db  - identity data and credential hashes
-* cases.db  - support cases, messages and internal notes (sensitive free text is encrypted)
-* audit.db  - append-only, hash-chained audit trail
+* users.db  (SQLite)  - identity data, credential hashes and account approval state
+* audit.db  (SQLite)  - append-only, hash-chained audit trail
+* cases     (MongoDB) - support cases with embedded replies/notes; sensitive free text is encrypted.
+              See docstore.py (an embedded SQLite fallback keeps development simple).
 
-Cross-database references are by integer user id only (no foreign keys across files), so a
+Cross-store references are by integer user id only (no foreign keys across stores), so a
 compromise or restore of one store does not automatically expose or overwrite the others.
 All SQL in the application is parameterised.
 """
@@ -15,7 +16,7 @@ import sqlite3
 
 from flask import current_app, g
 
-from .constants import CATEGORIES, PRIORITIES, ROLES, STATUSES
+from .constants import APPROVAL_STATES, ROLES
 
 
 def _in(values):
@@ -37,45 +38,12 @@ CREATE TABLE IF NOT EXISTS users (
     locked_until         TEXT,
     token_version        INTEGER NOT NULL DEFAULT 0,
     created_at           TEXT NOT NULL,
-    last_login_at        TEXT
+    last_login_at        TEXT,
+    approval_status      TEXT NOT NULL DEFAULT 'approved' CHECK (approval_status IN ({_in(APPROVAL_STATES)})),
+    approval_note        TEXT,
+    approved_by          INTEGER,
+    approved_at          TEXT
 );
-"""
-
-CASES_SCHEMA = f"""
-CREATE TABLE IF NOT EXISTS cases (
-    id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    student_user_id   INTEGER NOT NULL,
-    category          TEXT NOT NULL CHECK (category IN ({_in(CATEGORIES)})),
-    title_enc         BLOB NOT NULL,
-    description_enc   BLOB NOT NULL,
-    priority          TEXT NOT NULL DEFAULT 'Normal' CHECK (priority IN ({_in(PRIORITIES)})),
-    status            TEXT NOT NULL DEFAULT 'New' CHECK (status IN ({_in(STATUSES)})),
-    assigned_staff_id INTEGER,
-    submitted_at      TEXT NOT NULL,
-    updated_at        TEXT NOT NULL,
-    is_archived       INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0,1))
-);
-CREATE INDEX IF NOT EXISTS idx_cases_student ON cases(student_user_id);
-CREATE INDEX IF NOT EXISTS idx_cases_status  ON cases(status, is_archived);
-
-CREATE TABLE IF NOT EXISTS case_messages (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    case_id     INTEGER NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
-    author_id   INTEGER NOT NULL,
-    author_role TEXT NOT NULL,
-    body_enc    BLOB NOT NULL,
-    created_at  TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_messages_case ON case_messages(case_id);
-
-CREATE TABLE IF NOT EXISTS internal_notes (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    case_id    INTEGER NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
-    author_id  INTEGER NOT NULL,
-    note_enc   BLOB NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_notes_case ON internal_notes(case_id);
 """
 
 AUDIT_SCHEMA = """
@@ -101,7 +69,6 @@ BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 
 DATABASES = {
     "users": ("USERS_DB", USERS_SCHEMA),
-    "cases": ("CASES_DB", CASES_SCHEMA),
     "audit": ("AUDIT_DB", AUDIT_SCHEMA),
 }
 
@@ -126,6 +93,17 @@ def close_dbs(_exc=None):
         conn.close()
 
 
+def _migrate_users(conn) -> None:
+    """Upgrade a users.db created by an earlier version (adds the approval columns, existing users approved)."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)")}
+    if "approval_status" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved' "
+                     f"CHECK (approval_status IN ({_in(APPROVAL_STATES)}))")
+    for name, ddl in (("approval_note", "TEXT"), ("approved_by", "INTEGER"), ("approved_at", "TEXT")):
+        if name not in cols:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {name} {ddl}")
+
+
 def init_db(app) -> None:
     """Create tables if absent and restrict file permissions to the owner."""
     os.makedirs(app.instance_path, exist_ok=True)
@@ -133,6 +111,8 @@ def init_db(app) -> None:
         path = app.config[key]
         conn = _connect(path)
         conn.executescript(schema)
+        if key == "USERS_DB":
+            _migrate_users(conn)
         conn.commit()
         conn.close()
         try:
