@@ -45,19 +45,18 @@ def test_staff_can_view_any_case_but_students_cannot_see_staff_ui(app, student, 
     assert "Internal notes" not in own_view and "Manage case" not in own_view and "Priority" not in own_view
 
 
-def test_admin_has_metadata_only_access_to_case_content(app, student, admin_client):
-    cid = make_case(app, student["id"], "SECRET-TITLE-123", "SECRET-DESCRIPTION-456 which admins must not read.")
+def test_admin_can_read_and_fully_manage_request_content(app, student, staff, admin_client):
+    """Admins (like staff) read, reply to, annotate and update student requests; every view is audited."""
+    cid = make_case(app, student["id"], "SECRET-TITLE-123", "SECRET-DESCRIPTION-456 which admins may read.")
     page = text(admin_client.get(f"/cases/{cid}"))
-    assert "SR-000001" in page and "SECRET-TITLE-123" not in page and "SECRET-DESCRIPTION-456" not in page
-    assert "SECRET-TITLE-123" not in text(admin_client.get("/cases/"))
-    assert post(admin_client, f"/cases/{cid}/reply", {"body": "admin reply"}).status_code == 403
-    assert post(admin_client, f"/cases/{cid}/note", {"note": "admin note"}).status_code == 403
-
-
-def test_admin_can_assign_but_not_change_status(app, student, staff, admin_client):
-    cid = make_case(app, student["id"])
-    assert post(admin_client, f"/cases/{cid}/manage", {"assigned_staff_id": staff["id"]}).status_code == 302
-    assert post(admin_client, f"/cases/{cid}/manage", {"status": "Closed", "assigned_staff_id": ""}).status_code == 403
+    assert "SECRET-TITLE-123" in page and "SECRET-DESCRIPTION-456" in page
+    assert "SECRET-TITLE-123" in text(admin_client.get("/cases/"))
+    assert post(admin_client, f"/cases/{cid}/reply", {"body": "admin reply"}).status_code == 302
+    assert post(admin_client, f"/cases/{cid}/note", {"note": "admin note"}).status_code == 302
+    assert post(admin_client, f"/cases/{cid}/manage",
+                {"status": "In Progress", "priority": "High", "assigned_staff_id": staff["id"]}).status_code == 302
+    page = text(admin_client.get(f"/cases/{cid}"))
+    assert "admin reply" in page and "admin note" in page and "In Progress" in page
 
 
 def test_admin_cannot_disable_or_demote_self(app, admin, admin_client):

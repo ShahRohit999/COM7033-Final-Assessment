@@ -68,6 +68,9 @@ def test_three_roles_through_the_real_ui(live, browser):
 
     # ---- student: register in the UI, sign in, submit a request
     s = _page(browser, errors)
+    s.goto(f"{base}/")
+    assert s.inner_text("h1.site-title") == "Student Support Case Management System"
+    _shot(s, "00_home")
     s.goto(f"{base}/login")
     _shot(s, "01_login")
     s.click("text=Create an account")
@@ -79,7 +82,19 @@ def test_three_roles_through_the_real_ui(live, browser):
     s.fill("#password_confirm", PW)
     _shot(s, "02_register")
     s.click("main form button[type=submit]")
-    assert "/login" in s.url and "Account created" in s.inner_text("body")
+    assert "/login" in s.url and "approve" in s.inner_text("body")
+
+    # ---- the pending student cannot sign in yet; staff approve the registration in the UI
+    _login(s, base, "jamie@example.test")
+    assert "awaiting approval" in s.inner_text("main")
+    t = _page(browser, errors)
+    _login(t, base, staff["email"])
+    assert "1" in t.inner_text("nav")  # pending-registrations badge next to "Students"
+    t.goto(f"{base}/students/?approval=pending")
+    assert "Jamie Student" in t.inner_text("main")
+    _shot(t, "10_staff_pending_students")
+    t.click("main table button:has-text('Approve')")
+    assert "Registration approved" in t.inner_text("body")
 
     _login(s, base, "jamie@example.test")
     assert "Dashboard" in s.inner_text("nav")
@@ -94,9 +109,7 @@ def test_three_roles_through_the_real_ui(live, browser):
     case_url = s.url
     _shot(s, "05_student_case_view")
 
-    # ---- staff: sees it in the queue, replies, adds a private note, changes status
-    t = _page(browser, errors)
-    _login(t, base, staff["email"])
+    # ---- staff: sees it in the queue, replies, adds a private note, approves, changes status
     t.goto(f"{base}/cases/")
     assert "Struggling with stress" in t.inner_text("main")
     _shot(t, "06_staff_queue")
@@ -105,24 +118,47 @@ def test_three_roles_through_the_real_ui(live, browser):
     t.click("text=Send reply")
     t.fill("#note", "PRIVATE: possible repeat contact, check history.")
     t.click("text=Save note")
+    t.fill("#reason", "Counselling is appropriate; slot confirmed.")
+    t.click("button:has-text('Approve')")
+    assert "marked approved" in t.inner_text("body")
     t.select_option("#status", "Awaiting Student")
     t.click("form[action$='/manage'] button[type=submit]")
     _shot(t, "07_staff_case_view")
+
+    # ---- staff manage the student record (edit name/course)
+    t.goto(f"{base}/students/")
+    t.click("text=Jamie Student")
+    assert "Struggling with stress" in t.inner_text("main")
+    _shot(t, "11_staff_student_record")
+    t.click("text=Edit details")
+    t.fill("#course", "BSc Computer Science")
+    t.click("main form button[type=submit]")
+    assert "Student details updated" in t.inner_text("body") and "BSc Computer Science" in t.inner_text("main")
 
     # ---- student sees the reply but never the staff-only note
     s.goto(case_url)
     body = s.inner_text("main")
     assert "counselling slot" in body and "Awaiting Student" in body
+    assert "Decision: Approved" in body and "slot confirmed" in body
     assert "PRIVATE" not in body and "repeat contact" not in body
 
-    # ---- admin: user management and audit trail, no case content
+    # ---- admin: full control of staff accounts, requests and the audit trail
     a = _page(browser, errors)
     _login(a, base, admin["email"])
     a.goto(f"{base}/admin/users")
     assert "Sam Support" in a.inner_text("main")
     _shot(a, "08_admin_users")
     a.goto(case_url)
-    assert "counselling slot" not in a.inner_text("main")
+    assert "counselling slot" in a.inner_text("main") and "PRIVATE" in a.inner_text("main")  # admin reads everything
+    a.goto(f"{base}/admin/users?role=staff")
+    a.click("text=Manage")
+    a.click("text=Edit details")
+    a.fill("#full_name", "Sam Support-Lead")
+    a.click("main form button[type=submit]")
+    assert "Details updated" in a.inner_text("body") and "Sam Support-Lead" in a.inner_text("main")
+    _shot(a, "12_admin_staff_account")
+    a.goto(f"{base}/dashboard")
+    _shot(a, "13_admin_dashboard")
     a.goto(f"{base}/admin/audit")
     assert "case.create" in a.inner_text("main")
     _shot(a, "09_admin_audit")
@@ -132,6 +168,7 @@ def test_three_roles_through_the_real_ui(live, browser):
     # ---- a student cannot reach admin pages
     resp = s.goto(f"{base}/admin/users")
     assert resp.status == 403
+    assert s.goto(f"{base}/students/").status == 403
 
     # ---- signing out ends the session
     s.goto(f"{base}/dashboard")

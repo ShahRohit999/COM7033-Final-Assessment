@@ -59,7 +59,7 @@ def test_demo_panel_disappears_when_account_is_removed(tmp_path):
 def test_demo_mode_is_off_in_production(monkeypatch, tmp_path):
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.delenv("SSC_DEMO", raising=False)
-    app = build_app(tmp_path, SECRET_KEY="x" * 40, AUDIT_HMAC_KEY="y" * 40)
+    app = build_app(tmp_path, SECRET_KEY="x" * 40, AUDIT_HMAC_KEY="y" * 40, ALLOW_LOCAL_STORE=True)
     assert app.config["DEMO_MODE"] is False
 
 
