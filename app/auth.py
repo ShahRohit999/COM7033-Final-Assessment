@@ -29,7 +29,8 @@ def register():
                 uid = users_repo.create_user(
                     email=clean["email"], full_name=clean["full_name"], role="student",
                     password_hash=security.hash_password(clean["password"]),
-                    student_id=clean["student_id"], course=clean["course"])
+                    student_id=clean["student_id"], course=clean["course"],
+                    approval_status="pending" if current_app.config["STUDENT_APPROVAL_REQUIRED"] else "approved")
             except sqlite3.IntegrityError:
                 # Do not reveal whether the email or student ID is already registered.
                 audit.log("user.register", "failure", detail="duplicate identity")
@@ -38,7 +39,11 @@ def register():
             else:
                 audit.log("user.register", target_type="user", target_id=uid,
                           actor={"id": uid, "role": "student"})
-                flash("Account created. You can now sign in.", "success")
+                if current_app.config["STUDENT_APPROVAL_REQUIRED"]:
+                    flash("Account created. A member of Student Support must approve it before you can sign in.",
+                          "success")
+                else:
+                    flash("Account created. You can now sign in.", "success")
                 return redirect(url_for("auth.login"))
     return render_template("auth/register.html", form=form, errors=errors)
 
@@ -75,6 +80,15 @@ def login():
         if locked:
             audit.log("auth.lockout", "denied", target_type="user", target_id=user["id"], actor=user)
         return failed()
+
+    if user["approval_status"] != "approved":
+        # Only reached with the correct password, so this message cannot be used to probe for accounts.
+        audit.log("auth.login", "denied", target_type="user", target_id=user["id"],
+                  detail=f"account {user['approval_status']}", actor=user)
+        msg = ("Your registration is awaiting approval by Student Support. You will be able to sign in once it "
+               "has been approved." if user["approval_status"] == "pending" else
+               "Your registration was not approved. Please contact Student Support.")
+        return render_template("auth/login.html", errors=[msg], email=email)
 
     users_repo.record_successful_login(user["id"])
     session.clear()  # new session on privilege change: prevents session fixation

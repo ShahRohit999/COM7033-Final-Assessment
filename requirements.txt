@@ -4,3 +4,5 @@ Werkzeug==3.1.9
 cryptography==50.0.1
 # Production WSGI server (used by the Dockerfile; not exercised in the build environment)
 gunicorn>=23.0.0
+# MongoDB driver for the case store (NOT installable in the authoring environment, so only the in-memory double was tested)
+pymongo>=4.6,<5

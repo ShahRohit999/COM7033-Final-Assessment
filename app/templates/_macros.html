@@ -19,3 +19,7 @@
   </nav>
   {% endif %}
 {% endmacro %}
+
+{% macro decision_badge(decision) %}<span class="badge decision-{{ decision|lower }}">{{ decision }}</span>{% endmacro %}
+
+{% macro approval_badge(state) %}<span class="badge approval-{{ state }}">{{ {'pending': 'Awaiting approval', 'approved': 'Approved', 'rejected': 'Rejected'}[state] }}</span>{% endmacro %}

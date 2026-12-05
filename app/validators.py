@@ -118,3 +118,19 @@ def validate_case(form):
 def validate_message(value, label="Message"):
     text, err = clean_text(value, label=label, min_len=1, max_len=5000, multiline=True)
     return text, ([err] if err else [])
+
+
+def validate_profile(form, role):
+    """Edit identity details. Students also have a student ID and course; staff/admin do not."""
+    name, email, errors = _common_identity(form)
+    sid = course = None
+    if role == "student":
+        sid, course, more = _student_fields(form)
+        errors += more
+    return {"full_name": name, "email": email, "student_id": sid, "course": course}, errors
+
+
+def validate_reason(value, label="Reason"):
+    """A required explanation for approving/rejecting something (5-1000 characters)."""
+    text, err = clean_text(value, label=label, min_len=5, max_len=1000, multiline=True)
+    return text, ([err] if err else [])

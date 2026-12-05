@@ -5,7 +5,10 @@ STATUSES = ("New", "In Progress", "Awaiting Student", "Closed")
 PRIORITIES = ("Low", "Normal", "High", "Urgent")
 ROLES = ("student", "staff", "admin")
 
-APP_NAME = "Student Support Case Management"
+DECISIONS = ("Pending", "Approved", "Rejected")
+APPROVAL_STATES = ("pending", "approved", "rejected")
+
+APP_NAME = "Student Support Case Management System"
 PER_PAGE = 15
 MAX_PASSWORD_LENGTH = 128
 MIN_PASSWORD_LENGTH = 12

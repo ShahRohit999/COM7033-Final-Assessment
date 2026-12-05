@@ -1,5 +1,6 @@
 """Operational commands: flask --app run <command>."""
 import getpass
+import sqlite3
 
 import click
 from flask import current_app
@@ -12,7 +13,7 @@ from .db import init_db
 @click.command("init-db")
 @with_appcontext
 def init_db_command():
-    """Create the three databases if they do not exist."""
+    """Create the SQLite databases (and the case store) if they do not exist."""
     init_db(current_app)
     click.echo("Databases ready.")
 
@@ -61,7 +62,13 @@ def seed_demo_data():
             continue
         users_repo.create_user(email=email, full_name=name, role=role,
                                password_hash=security.hash_password(pw), student_id=sid, course=course)
-    if users_repo.count_cases_for_demo():
+    if not users_repo.get_by_email("casey@example.test"):
+        # A self-registered student waiting for approval - shows the staff/admin approval workflow.
+        users_repo.create_user(email="casey@example.test", full_name="Casey Newcomer", role="student",
+                               password_hash=security.hash_password("Demo-Student-Pass-3!"), student_id="S1000003",
+                               course="BSc Nursing", approval_status="pending")
+    s1_row = users_repo.get_by_email("student@example.test")
+    if cases_repo.student_has_cases(s1_row["id"]):
         return
     s1 = users_repo.get_by_email("student@example.test")["id"]
     s2 = users_repo.get_by_email("student2@example.test")["id"]
@@ -81,6 +88,39 @@ def seed_demo_data():
         if cat == "Disability":
             cases_repo.set_assigned(cid, staff)
             cases_repo.set_status(cid, "In Progress")
+            cases_repo.set_decision(cid, "Approved", security.encrypt_field(
+                "Approved: reasonable adjustments agreed. Extra time and a separate room will be arranged."), staff)
+
+
+@click.command("migrate-legacy-cases")
+@with_appcontext
+def migrate_legacy_cases_command():
+    """Copy cases from the old SQLite 'cases' tables (earlier version) into the active document store."""
+    path = current_app.config["CASES_DB"]
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    has = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cases'").fetchone()
+    if not has:
+        click.echo("No legacy cases table found - nothing to migrate.")
+        return
+    n = 0
+    for r in conn.execute("SELECT * FROM cases ORDER BY id"):
+        msgs = [{"author_id": m["author_id"], "author_role": m["author_role"], "body_enc": m["body_enc"],
+                 "created_at": m["created_at"]}
+                for m in conn.execute("SELECT * FROM case_messages WHERE case_id = ? ORDER BY id", (r["id"],))]
+        notes = [{"author_id": m["author_id"], "note_enc": m["note_enc"], "created_at": m["created_at"]}
+                 for m in conn.execute("SELECT * FROM internal_notes WHERE case_id = ? ORDER BY id", (r["id"],))]
+        cases_repo.store().import_doc({
+            "id": r["id"], "student_user_id": r["student_user_id"], "category": r["category"],
+            "title_enc": r["title_enc"], "description_enc": r["description_enc"], "priority": r["priority"],
+            "priority_rank": cases_repo.PRIORITY_RANK[r["priority"]], "status": r["status"],
+            "assigned_staff_id": r["assigned_staff_id"], "decision": "Pending", "decision_reason_enc": None,
+            "decided_by": None, "decided_at": None, "submitted_at": r["submitted_at"],
+            "updated_at": r["updated_at"], "is_archived": bool(r["is_archived"]),
+            "messages": msgs, "notes": notes})
+        n += 1
+    conn.close()
+    click.echo(f"Migrated {n} case(s) into the {cases_repo.store().label}.")
 
 
 def print_demo_accounts():
@@ -101,5 +141,6 @@ def seed_demo_command():
 
 
 def init_app(app):
-    for cmd in (init_db_command, create_admin_command, verify_audit_command, seed_demo_command):
+    for cmd in (init_db_command, create_admin_command, verify_audit_command, seed_demo_command,
+                migrate_legacy_cases_command):
         app.cli.add_command(cmd)

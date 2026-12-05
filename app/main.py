@@ -27,9 +27,13 @@ def dashboard():
         ctx["counts"] = cases_repo.status_counts()
         ctx["mine"] = cases_repo.status_counts(assigned_staff_id=user["id"])
         ctx["unassigned"] = cases_repo.count_unassigned_open()
+        ctx["pending_decisions"] = cases_repo.count_pending_decisions()
     else:
         ctx["counts"] = cases_repo.status_counts()
         ctx["users"] = users_repo.count_by_role()
+        ctx["unassigned"] = cases_repo.count_unassigned_open()
+        ctx["pending_decisions"] = cases_repo.count_pending_decisions()
+        ctx["storage"] = {"cases": cases_repo.store().label, "kind": cases_repo.store().kind}
         ok, checked, _bad = audit.verify_chain()
         ctx["audit_ok"], ctx["audit_count"] = ok, checked
     return render_template("dashboard.html", **ctx)

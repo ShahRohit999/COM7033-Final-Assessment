@@ -9,7 +9,7 @@
 | R-1 IDOR / cross-student access | 20 | 3 | 5 IDOR tests; central `policy.py`; 404 on foreign ids | **Strong.** One policy module and tests on every verb (GET/reply/edit/withdraw). |
 | R-2 Credential attacks | 16 | 8 | Lockout, rate limit, scrypt, generic errors, policy | **Good, not complete.** No MFA; online guessing is throttled but a stolen/phished password still works. |
 | R-3 Data-at-rest theft | 10 | 6 | Tests show plaintext absent from DB bytes; DB separation | **Good for free text.** Names, emails, category and timestamps are plaintext; the key lives in the same host's environment, so a full host compromise defeats it. |
-| R-4 Insider misuse | 15 | 8 | Every view audited; admin cannot read content | **Detective, not preventive.** Any staff member can open any case (need-to-know is by role, not by assignment). |
+| R-4 Insider misuse | 15 | 8 | Every view and change audited; only admins read the audit | **Detective, not preventive.** Any staff member *or admin* can open and edit any request (required so the team can manage requests); need-to-know is by role, not assignment. Accepted residual risk. |
 | R-5/R-6 XSS / CSRF | 12 / 9 | 2 / 2 | Escaping tests, CSP check, CSRF test on every POST | **Strong.** No JS, no inline code, token on all state changes. |
 | R-7 Audit tampering | 8 | 4 | Trigger and hash-chain tests, CLI verification | **Good.** Tamper-*evident*, not tamper-*proof* (see §3). |
 | R-8 DoS | 9 | 6 | Per-IP/per-user limits, 64 KB cap | **Basic.** Adequate for abuse, not for distributed attacks. |
@@ -26,7 +26,7 @@
 | 12-character minimum, no composition rules | Strong guidance (NIST 800-63B style), fewer forgotten passwords | None significant | Length beats complexity rules; common/contextual passwords blocked |
 | Field-level encryption | Confidentiality of free text | Cannot search/sort on encrypted columns; decrypt per row on list pages (≤15 rows) | Search is by structured fields (status, category, assignee) only |
 | Category stored in plaintext | Enables filtering and queue views | Reveals sensitive *type* of request to anyone with DB access | Accepted; alternative is encrypting and filtering in memory |
-| Admin cannot read case content | Limits insider risk | Admin cannot help debug a specific case's text | Staff, not IT admins, own case content |
+| Staff and admin can read/edit all requests and manage all accounts | Support team can resolve any request or account problem | Larger insider-risk surface (earlier design hid content from admins) | Required by the service; mitigated by audit of every access and change |
 | 404 instead of 403 for foreign cases | No enumeration | Slightly less informative debugging | Worth it; denial still audited |
 | Fail-closed audit logging | No action without evidence | An audit-DB outage stops the service | Accountability is a core business objective (BO3) |
 | No JavaScript | Tiny attack surface, strict CSP | Page reloads for every action; no live updates | Acceptable for a case-management workflow |
@@ -41,14 +41,14 @@
 5. **No key re-encryption tool** (rotation is supported for reading; the batch rewrite script is not included).
 6. **No notifications.** Students must sign in to see replies. Email notifications would need a design that avoids putting case content in email.
 7. **No attachments.** Deliberately omitted: file upload adds malware, storage and parsing risk; evidence is handled out-of-band for now.
-8. **SQLite write concurrency.** Fine for department scale; see scalability path in `03_…` §7.
+8. **MongoDB path validated only against a test double** (no real server was available). Run the contract tests with `TEST_MONGODB_URI` before relying on it. SQLite write concurrency for identities/audit is fine for department scale; see scalability path in `03_…` §7.
 9. **Flask's default session cookie is signed, not encrypted.** It contains only the user id, token version, timestamps and CSRF token – no case data – but a server-side session store would be stricter.
 10. **Retention is manual.** Archiving and purging are explicit admin/staff actions; automated retention schedules are not implemented.
 11. **Verification gaps:** see `05_…` §5 (no pen-test, no accessibility audit, no load test, no dependency scan).
 
 ## 4. Alternative approaches considered
 
-* **MongoDB** instead of SQLite – rejected for weaker integrity constraints and an extra network service to secure.
+* **Hybrid SQLite + MongoDB** (adopted) – MongoDB holds requests as documents, SQLite holds identities and the audit chain. Cost: an extra service to secure and a second backup path. Single-store alternatives were simpler but lost either the document model or the audit triggers.
 * **JWT / stateless sessions** – rejected because revocation (disable user, role change) must be immediate.
 * **Whole-database encryption (SQLCipher)** – attractive, but needs native builds; field-level encryption was sufficient for the Restricted class and also protects exports.
 * **Role "case worker per category"** – would reduce insider risk (limitation 4) at the cost of workflow complexity; recommended next step.
@@ -59,7 +59,7 @@ Third-party security components used: `cryptography` (Fernet authenticated encry
 
 ## 6. Ethical reflection
 
-* **Special-category data.** Disability and wellbeing disclosures are among the most sensitive data a university holds. The design treats free text as Restricted, minimises what is logged, and blocks administrators from reading it.
+* **Special-category data.** Disability and wellbeing disclosures are among the most sensitive data a university holds. The design treats free text as Restricted, minimises what is logged, and keeps it out of logs; staff and administrators can read it because they run the service, and every access is audited.
 * **Power and trust.** Students disclose because they trust the service. The system therefore makes staff access *visible* (audit) and tells students that access is logged, rather than relying on staff goodwill alone.
 * **Transparency vs surveillance.** Auditing is itself personal data processing about staff and students; it records identifiers and outcomes, not content, and is limited to administrators. A privacy notice should explain this.
 * **Rights.** Students can see their full record; archive and purge support retention limits and erasure requests. A real deployment needs a documented process for subject access requests and for legal holds.

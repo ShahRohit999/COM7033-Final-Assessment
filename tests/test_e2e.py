@@ -12,9 +12,15 @@ def test_full_support_journey_across_all_three_roles(app):
     staff = make_user(app, "staff", name="Sam Support")
     ac, sc, stu = client_for(app, admin), client_for(app, staff), app.test_client()
 
-    # 1. A student registers, signs in and submits a request
+    # 1. A student registers; staff must approve the registration before the student can sign in
     assert post(stu, "/register", {"full_name": "Jamie Student", "email": "jamie@example.test", "student_id": "S3000001",
                                    "course": "BSc Computing", "password": PW, "password_confirm": PW}).status_code == 302
+    blocked = post(stu, "/login", {"email": "jamie@example.test", "password": PW})
+    assert blocked.status_code == 200 and "awaiting approval" in text(blocked)
+    with app.app_context():
+        jamie = users_repo.get_by_email("jamie@example.test")["id"]
+    assert "Jamie Student" in text(sc.get("/students/?approval=pending"))
+    assert post(sc, f"/students/{jamie}/approval", {"decision": "approved"}).status_code == 302
     assert post(stu, "/login", {"email": "jamie@example.test", "password": PW}).status_code == 302
     resp = post(stu, "/cases/new", {"category": "Disability", "title": "Exam adjustments", "description": "I need extra time in exams due to dyslexia."})
     case_url = resp.headers["Location"]
@@ -38,8 +44,8 @@ def test_full_support_journey_across_all_three_roles(app):
     assert "Archived" in text(stu.get(case_url))  # student can still read their record, read-only
     assert post(stu, f"/cases/{cid}/reply", {"body": "late"}).status_code == 403
 
-    # 5. Admin has oversight without content access, then lawfully deletes the record
-    assert "extra time" not in text(ac.get(case_url))
+    # 5. Admin can read and oversee the record, then lawfully deletes it
+    assert "extra time" in text(ac.get(case_url))
     post(ac, f"/admin/cases/{cid}/purge", {"confirm": "DELETE", "password": PW})
     assert stu.get(case_url).status_code == 404
 
@@ -63,7 +69,7 @@ def test_seed_demo_and_verify_audit_cli(tmp_path):
 
 
 def test_seed_demo_refused_in_production(tmp_path):
-    app = build_app(tmp_path, APP_ENV="production")
+    app = build_app(tmp_path, APP_ENV="production", ALLOW_LOCAL_STORE=True)
     result = app.test_cli_runner().invoke(args=["seed-demo"])
     assert result.exit_code != 0 and "Refusing" in result.output
     with app.app_context():

@@ -69,7 +69,7 @@ The scenario says the attributes must be used "to reason about business value, a
 
 | Attribute | Class | Why | Controls |
 |---|---|---|---|
-| Support request **description**, **title**, **messages**, **internal notes** | **Restricted** | Free text routinely contains health, disability, financial and family information – *special category data* under UK GDPR Art. 9 | Field-level encryption (Fernet); role + ownership checks; never written to logs/audit; admins cannot read |
+| Support request **description**, **title**, **messages**, **internal notes** | **Restricted** | Free text routinely contains health, disability, financial and family information – *special category data* under UK GDPR Art. 9 | Field-level encryption (Fernet); role + ownership checks; never written to logs/audit; readable by staff/admin only, every access audited |
 | Student name, Student ID, email, course | Confidential | Directly identifying personal data | Separate users DB; access by role; shown to staff/admin only |
 | Support category | Confidential | "Disability"/"Wellbeing" *reveals* sensitive facts even without text | Not encrypted (needed for filtering) → access control + audit; residual risk R-3 |
 | Case status, priority, assigned staff, dates | Internal | Operational metadata | Access control |
@@ -88,9 +88,9 @@ The scenario says the attributes must be used "to reason about business value, a
 | SR-04 | Secure session handling: HttpOnly/SameSite/Secure cookies, regeneration on login, idle + absolute timeout, server-side revocation | C | BR-S1, BR-A2 | `security.load_user`, `auth.login` |
 | SR-05 | Role-based access control on every route | C, I | BR-T*, BR-A* | `security.roles_required` |
 | SR-06 | Object-level authorisation: students only reach their own cases; 404 for others | C | BR-S3 | `policy.can_view_case`, `cases._load_case` |
-| SR-07 | Admins can manage but not read case content (separation of duties) | C | BR-A3 | `policy.can_read_content` |
+| SR-07 | Staff and admins can read and manage all student requests and student accounts; every such access is audited (accountable, not prevented). Student registrations need staff/admin approval before first sign-in | C, I | BR-A3 | `policy.can_read_content`, `people.py`, `auth.login` |
 | SR-08 | Encrypt Restricted free text at rest with authenticated encryption; keys outside the database; support rotation | C, I | BR-X3, data classification | `security.encrypt_field`, `MultiFernet` |
-| SR-09 | Keep identity, case and audit data in separate databases | C, I | data classification | `db.py` |
+| SR-09 | Keep identity (SQLite), case (MongoDB) and audit (SQLite) data in separate stores | C, I | data classification | `db.py`, `docstore.py` |
 | SR-10 | Validate all input server-side with allow-lists and length limits; parameterised SQL only | I | all forms | `validators.py`, `*_repo.py` |
 | SR-11 | Escape all output; strict CSP with no inline script/style | C, I | all pages | Jinja autoescape, `set_security_headers` |
 | SR-12 | CSRF protection on every state-changing request | I | all POSTs | `security.enforce_csrf` |
@@ -109,7 +109,7 @@ The scenario says the attributes must be used "to reason about business value, a
 | ID | Requirement | Where addressed |
 |---|---|---|
 | ER-1 | **Data minimisation** – collect only what is needed; audit log holds ids/outcomes, not content | Schema, `audit.py` |
-| ER-2 | **Need-to-know / purpose limitation** – admins cannot read content; every staff view is logged so inappropriate browsing is detectable | `policy.py`, `case.view` audit |
+| ER-2 | **Need-to-know / accountability** – staff and admins can read requests because they run the service; every view and change is logged so inappropriate browsing is detectable (a detective rather than preventive control) | `policy.py`, `case.view` audit |
 | ER-3 | **Transparency** – footer states all access is logged; students see who replied and when | `base.html`, `view.html` |
 | ER-4 | **Accountability** – named actors in audit, hash-chain verification | `audit.py` |
 | ER-5 | **Storage limitation / erasure** – archive then permanent purge | `admin.purge_case` |

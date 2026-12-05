@@ -14,7 +14,10 @@
       <dt>Created</dt><dd>{{ u.created_at|dt }}</dd>
       <dt>Last sign-in</dt><dd>{{ u.last_login_at|dt if u.last_login_at else 'Never' }}</dd>
       <dt>Locked until</dt><dd>{{ u.locked_until|dt if u.locked_until else 'Not locked' }}</dd>
+      {% if open_cases is not none %}<dt>Open cases</dt><dd>{{ open_cases }} assigned</dd>{% endif %}
     </dl>
+    <div class="actions"><a class="btn btn-secondary btn-sm" href="{{ url_for('admin.edit_user', user_id=u.id) }}">Edit details</a>
+      {% if u.role == 'student' %}<a class="btn btn-secondary btn-sm" href="{{ url_for('people.detail', user_id=u.id) }}">Student record</a>{% endif %}</div>
   </div>
   <div>
     {% if u.id == current_user.id %}
