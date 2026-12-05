@@ -44,7 +44,8 @@ Applied to the data-flow diagram and trust boundaries in `03_design_document.md`
 | I-5 | Sensitive pages cached by browser/proxy | `Cache-Control: no-store` (SR-17) | `test_security_headers_present` |
 | I-6 | XSS steals session / reads page | Autoescape, CSP `script-src 'self'`, HttpOnly cookie (SR-11) | `test_stored_xss_is_escaped_everywhere`, `test_no_inline_scripts_or_styles_in_pages` |
 | I-7 | Case content leaks via audit log | Audit stores ids/outcomes only | `test_audit_never_contains_case_content_or_credentials` |
-| I-8 | Admin over-reach into content | Metadata-only admin view (SR-07) | `test_admin_has_metadata_only_access_to_case_content` |
+| I-8 | Staff/admin over-reach into content (accepted: they must manage requests) | Every view/change audited; only admins read the audit; residual risk R-4 | `test_case_access_and_changes_are_attributed` |
+| I-10 | NoSQL operator injection (`{"$ne":..}`, `field[$gt]=`) alters a MongoDB query | Queries built only from validated scalars/ints/allow-listed values; ids parsed as integers | `test_nosql_safety.py` (both backends) |
 | I-9 | Password disclosure | scrypt hashes; never logged or shown after the one-time temporary password | `test_passwords_never_stored_in_clear` |
 
 ## Denial of service
@@ -64,7 +65,7 @@ Applied to the data-flow diagram and trust boundaries in `03_design_document.md`
 | E-1 | Student calls staff/admin endpoints directly | `roles_required`, denial audited (SR-05) | `test_student_cannot_use_staff_actions`, `test_non_admins_cannot_reach_admin_area` |
 | E-2 | Staff reach admin functions | same | same |
 | E-3 | Role tampering in forms | Server ignores client-supplied role on registration/case routes | `test_register_cannot_choose_role` |
-| E-4 | Admin escalates to reading content / changing status | Policy denies; admin status change returns 403 | `test_admin_can_assign_but_not_change_status` |
+| E-4 | Student or staff escalates to admin-only functions (staff accounts, audit, purge) | `roles_required`; student/staff get 403 | `test_non_admins_cannot_reach_admin_area`, `test_staff_cannot_use_admin_user_management` |
 | E-5 | Stale session keeps old privileges | `token_version` bump on role/active/password change | `test_role_change_takes_effect_immediately`, `test_disabling_user_ends_their_session` |
 | E-6 | Admin locks themselves out / removes last admin | Self-modification blocked (SR-18) | `test_admin_cannot_disable_or_demote_self` |
 | E-7 | Admin mass-deletes data | Step-up auth + archived-only + audit (SR-19) | `test_admin_purge_requires_archive_confirmation_and_password` |

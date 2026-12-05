@@ -4,7 +4,7 @@
 
 ## 1. Architecture
 
-A server-rendered Flask application (no client-side JavaScript) using an application-factory, blueprints and a thin repository layer. Three separate SQLite databases hold identity, case and audit data.
+A server-rendered Flask application (no client-side JavaScript) using an application-factory, blueprints and a thin repository layer. Persistence is **hybrid**: two SQLite databases hold identity/approval state (`users.db`) and the append-only audit chain (`audit.db`), while support requests are stored as **MongoDB documents** (messages and notes embedded). Without `MONGODB_URI` in development an embedded SQLite document store with the same interface is used; production refuses to start without MongoDB.
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ flowchart LR
   end
   subgraph DATA["Trust boundary 4 - Data stores (owner-only files)"]
     U[(users.db<br/>identity + hashes)]
-    K[(cases.db<br/>encrypted free text)]
+    K[(MongoDB: cases collection<br/>encrypted free text)]
     A[(audit.db<br/>append-only chain)]
   end
   subgraph SEC["Trust boundary 5 - Secrets"]
@@ -41,8 +41,8 @@ flowchart LR
 |---|---|---|---|
 | **TB1 → TB2/3** Browser ⇄ application | Every request, form field, cookie, header | Fully attacker-controlled | TLS (confidentiality of credentials/cookies); CSRF tokens; strict allow-list validation; output escaping + CSP; request size cap; rate limiting |
 | **Authentication boundary** (inside TB3) | Anonymous → identified user | Identity is only a *claim* until proven | scrypt; lockout; generic errors; session regeneration; idle/absolute timeouts; per-request server-side user load so revocation is immediate |
-| **Authorisation boundary** (inside TB3) | Identified user → object/operation | A valid user is not entitled to everything | RBAC decorators + central `policy.py` object checks; 404 for foreign objects; admin metadata-only |
-| **TB3 → TB4** Application ⇄ data | SQL, ciphertext | Injection or file theft would bypass app logic | Parameterised SQL only; separate DBs; field-level encryption (data useless without keys); 0600 files |
+| **Authorisation boundary** (inside TB3) | Identified user → object/operation | A valid user is not entitled to everything | RBAC decorators + central `policy.py` object checks; 404 for foreign student objects; staff/admin may manage all students' requests (every access audited) |
+| **TB3 → TB4** Application ⇄ data | SQL, ciphertext | Injection or file theft would bypass app logic | Parameterised SQL only; Mongo queries built from validated scalars (never request objects); separate stores; field-level encryption (data useless without keys); 0600 files |
 | **TB3 ⇄ TB5** Application ⇄ secrets | Key material | Keys co-located with data defeat encryption | Keys from environment, never in repo/DB; production refuses to start without them; MultiFernet rotation |
 | **Audit boundary** | Events → evidence store | Actors may wish to erase their traces | Separate DB; triggers block UPDATE/DELETE; HMAC chain detects rewrite; fail-closed logging |
 
@@ -53,12 +53,12 @@ flowchart TD
   S((Student)) -->|1 register / login| AU[Authentication]
   AU -->|credential check| UD[(users.db)]
   S -->|2 submit / reply / edit| CW[Case workflow]
-  ST((Staff)) -->|3 triage, reply, notes| CW
-  AD((Admin)) -->|4 users, assignment, purge| ADM[Administration]
-  CW -->|encrypt then store| CD[(cases.db)]
+  ST((Staff)) -->|3 approve students, decide, edit, reply, notes| CW
+  AD((Admin)) -->|4 staff/admin accounts, assignment, purge| ADM[Administration]
+  CW -->|encrypt then store| CD[(MongoDB cases)]
   CW -->|read identities| UD
   ADM --> UD
-  ADM -->|metadata + delete| CD
+  ADM -->|manage + delete| CD
   AU & CW & ADM -->|who/what/when/outcome| AUD[(audit.db)]
   AD -->|5 review / verify| AUD
 ```
@@ -78,7 +78,7 @@ erDiagram
   AUDIT_LOG { int id PK; text ts; int actor_id; text actor_role; text action; text target_type; text target_id; text outcome; text ip; text detail; text prev_hash; text entry_hash }
 ```
 
-*Relationships to `USERS` are logical only: they cross database files by design (SR-09).* The scenario's **Internal Staff Notes** attribute is modelled as a separate table so notes are an append-only history with authorship rather than one editable field. **Last Updated Date**, **Submission Date**, **Case Status**, **Assigned Support**, **Category** map directly; **priority**, **archive flag**, **message thread** and **token_version / lockout fields** are the additional attributes the scenario invites.
+*Relationships to `USERS` are logical only: `USERS` lives in SQLite and `CASES` in MongoDB (SR-09). In MongoDB the messages and notes are arrays embedded in the case document; the ERD shows them as entities for clarity. `USERS` additionally holds `approval_status`, `approval_note`, `approved_by`, `approved_at`; `CASES` holds `decision`, `decision_reason_enc`, `decided_by`, `decided_at`.* The scenario's **Internal Staff Notes** attribute is modelled as a separate table so notes are an append-only history with authorship rather than one editable field. **Last Updated Date**, **Submission Date**, **Case Status**, **Assigned Support**, **Category** map directly; **priority**, **archive flag**, **message thread** and **token_version / lockout fields** are the additional attributes the scenario invites.
 
 ## 4. Case lifecycle
 
@@ -99,29 +99,35 @@ stateDiagram-v2
 
 ## 5. Access-control matrix
 
+"Staff" and "Admin" are both *staff-like*: they run the student-facing service. Admin additionally governs staff and system data.
+
 | Operation | Student (owner) | Student (other) | Staff | Admin |
 |---|---|---|---|---|
+| Register (waits for approval) | ✔ | – | – | – |
+| Approve / reject student registrations | ✘ | ✘ | ✔ | ✔ |
+| Create / edit / disable / reset password for **student** accounts | ✘ | ✘ | ✔ | ✔ |
+| Create / edit / disable / reset **staff and admin** accounts | ✘ | ✘ | ✘ | ✔ |
 | Submit request | ✔ | – | ✘ | ✘ |
-| View case content | ✔ own | ✘ (404) | ✔ (audited) | ✘ metadata only |
-| Edit request | ✔ only while *New* | ✘ | ✘ | ✘ |
-| Reply | ✔ if not Closed/Archived | ✘ | ✔ | ✘ |
-| Internal notes (read/write) | ✘ | ✘ | ✔ | ✘ |
-| Change status / priority | ✘ | ✘ | ✔ | ✘ |
-| Assign staff | ✘ | ✘ | ✔ | ✔ |
+| View request content | ✔ own | ✘ (404) | ✔ all (audited) | ✔ all (audited) |
+| Edit request | ✔ only while *New* | ✘ | ✔ any (student notified, audited) | ✔ any |
+| Approve / reject request (with reason) | ✘ | ✘ | ✔ | ✔ |
+| Reply | ✔ if not Closed/Archived | ✘ | ✔ | ✔ |
+| Internal notes (read/write) | ✘ | ✘ | ✔ | ✔ |
+| Change status / priority / assignee | ✘ | ✘ | ✔ | ✔ |
 | Archive / restore | ✘ | ✘ | ✔ | ✔ |
 | Permanently delete | ✘ | ✘ | ✘ | ✔ (step-up) |
-| Manage users, view/verify audit | ✘ | ✘ | ✘ | ✔ |
+| View/verify audit log | ✘ | ✘ | ✘ | ✔ |
 
 ## 6. Secure design decisions and alternatives considered
 
 | Decision | Justification (threat/business link) | Alternative and why not chosen |
 |---|---|---|
-| **SQLite, three files** | Brief allows SQLite/MongoDB; relational integrity (CHECK, FK cascade) suits case data; file-level separation limits blast radius (I-3) and mirrors "separate databases" in the scenario | MongoDB: flexible but weaker constraints and extra service to secure; PostgreSQL: better for scale (see scalability path) but heavier for a coursework deployment |
+| **Hybrid: SQLite (users, audit) + MongoDB (cases)** | Identities and the tamper-evident audit chain need relational constraints and triggers (SQLite); a support request with an embedded message thread and notes is naturally one document (MongoDB). Separate stores limit blast radius (I-3). Requested by the brief's allowance for SQLite/MongoDB | Single store: simpler, but loses either triggers/constraints or document modelling. Cost accepted: an extra service to secure (auth, TLS, network isolation) |
 | **Field-level Fernet encryption** | Protects Restricted text even if DB file/backup leaks; authenticated (tamper-detecting); built-in rotation via MultiFernet | SQLCipher: whole-DB encryption but needs native build; disk encryption alone doesn't protect a stolen app-level backup |
 | **scrypt (Werkzeug)** | Memory-hard, resists GPU cracking; per-hash salt | bcrypt/argon2: also good, packages not installable here; argon2id is the preferred upgrade |
 | **Server-side user lookup each request + `token_version`** | Deactivation, role change and password change take effect immediately (E-5) | Stateless JWT: cannot revoke without extra machinery |
 | **404 for foreign cases** | Prevents enumerating which case numbers exist (I-1) | 403: leaks existence |
-| **Admin cannot read content** | Least privilege / separation of duties; limits insider risk (E-4) | Full admin read: simpler support, larger blast radius |
+| **Staff and admin can manage all requests** | Business requirement: the support team must see, correct and approve every student request and account. Insider risk is controlled by auditing every view/change and by admin-only audit access (E-4) | Metadata-only admin: stronger separation of duties but admins could not resolve problems (earlier design, reversed on request) |
 | **Hash-chained audit with DB triggers** | Repudiation/tampering resistance without external SIEM | Plain log table: trivially editable; external WORM storage: better but out of scope |
 | **No JavaScript, strict CSP** | Removes entire classes of XSS; small attack surface | SPA: more moving parts |
 | **Native CSRF / rate-limit / session code** | Required because extensions were not installable; each is small, isolated and unit-tested | Flask-WTF / Flask-Limiter / Flask-Login: more battle-tested – recommended swap for production (evaluation §5) |
@@ -129,4 +135,4 @@ stateDiagram-v2
 
 ## 7. Scalability path
 
-SQLite serialises writers, which is fine for a department-scale service but not for a whole university under load. Because all SQL is isolated in `users_repo`, `cases_repo` and `audit`, moving to PostgreSQL means re-implementing those three modules; replace the in-memory rate limiter with Redis; run several stateless workers behind the proxy (sessions are signed cookies, so no sticky sessions needed).
+MongoDB scales the case store horizontally (replica set). SQLite serialises writers, which is fine for the identity and audit stores at department scale; because all SQL is isolated in `users_repo` and `audit`, moving them to PostgreSQL means re-implementing those two modules; replace the in-memory rate limiter with Redis; run several stateless workers behind the proxy (sessions are signed cookies, so no sticky sessions needed).

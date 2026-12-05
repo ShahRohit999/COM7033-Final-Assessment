@@ -82,7 +82,8 @@ Set `TRUSTED_PROXY_COUNT=1` when using this.
 
 ### 2.6 Backups and verification
 
-* Back up the three `.db` files **together** (consistent snapshot, e.g. `sqlite3 file ".backup 'copy'"`), encrypted, access-controlled; keep keys elsewhere.
+* Back up `users.db` and `audit.db` **together** (consistent snapshot, e.g. `sqlite3 file ".backup 'copy'"`) and the MongoDB database (`mongodump --uri "$MONGODB_URI" --db student_support --gzip`) at the same time; encrypted, access-controlled; keep keys elsewhere.
+* Run MongoDB with authentication enabled, TLS, and no public port; use a dedicated least-privilege user for the app in `MONGODB_URI`.
 * Schedule `flask --app run verify-audit` (exit code 1 on tampering) and alert on failure.
 * Restore test at least once per term.
 
@@ -98,7 +99,7 @@ Set `TRUSTED_PROXY_COUNT=1` when using this.
 docker build -t student-support .
 docker run -p 8000:8000 --env-file prod.env -v ssc-data:/app/instance student-support
 ```
-`prod.env` must contain the three secrets and `APP_ENV=production`; put a TLS proxy in front.
+`prod.env` must contain the three secrets, `APP_ENV=production` and `MONGODB_URI`; put a TLS proxy in front. `docker compose up --build` starts MongoDB and the app together (untested in the authoring environment).
 
 ## 3. Data retention and erasure procedure
 

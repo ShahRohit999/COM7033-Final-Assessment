@@ -17,7 +17,7 @@ Every test builds a fresh application with new empty databases and new random en
 ## 2. Results (run on 2 December 2026, Python 3.13, Flask 3.1.3)
 
 ```
-110 passed in ~35 s
+159 passed, 4 skipped in ~35 s   (the 4 skips are the real-MongoDB contract tests; they run when TEST_MONGODB_URI is set)
 ```
 
 | Module | Tests | Focus |
@@ -32,7 +32,10 @@ Every test builds a fresh application with new empty databases and new random en
 | `test_e2e.py` | 4 | Full 3-role journey; seed-demo CLI; production refusal; CLI tamper detection |
 | `test_browser_e2e.py` | 1 | Real-browser 3-role journey, staff-note confidentiality, 403 on admin pages, sign-out, zero CSP violations; saves the screenshots in `docs/screenshots/` |
 | `test_demo_mode.py` | 8 | Demo accounts: every role can sign in, seeding is idempotent, panel only in demo mode, off in production |
-| **Total** | **110** | |
+| `test_docstore.py` | 15 (+4 skipped) | Document-store contract run against the SQLite fallback and the in-memory MongoDB double (and a real server if `TEST_MONGODB_URI` is set); error translation, counters, concurrency-safe ids |
+| `test_management.py` | 29 | Approval workflow, staff/admin student management, staff edit and approve/reject of requests, admin staff management, DB upgrade and legacy migration, home-page title |
+| `test_nosql_safety.py` | 6 | Operator-injection in query strings, form fields and URLs on both backends |
+| **Total** | **159 passed + 4 skipped** | |
 
 Run them: `pip install -r requirements-dev.txt && playwright install chromium && python -m pytest -v`
 
@@ -56,6 +59,8 @@ Run them: `pip install -r requirements-dev.txt && playwright install chromium &&
 | Database files after start-up | Mode `0600`, no keys in repository tree |
 
 ## 5. Not done (honest limitations of the testing)
+
+* **No real MongoDB server was available**, and `pymongo` could not be installed. The MongoDB adapter is exercised through an in-memory double (`tests/fake_pymongo.py`) that mimics the calls used. Behaviour against a real server (indexes, timeouts, auth) is untested; use `TEST_MONGODB_URI` to run the contract tests there. Dockerfile and docker-compose.yml were not built.
 
 * **Browser testing covers one journey in one browser (Chromium)**. No cross-browser, mobile-viewport or formal accessibility audit (e.g. axe, screen reader). The templates use semantic HTML, labels and focus styles, but this has not been measured.
 * **No automated coverage figure** (the `coverage` package was not installed). Coverage was reasoned about from the requirement mapping above instead.

@@ -37,7 +37,7 @@ Likelihood (L) and impact (I) scored 1–5; **score = L × I**. Residual score i
 | R-1 | Unauthorised access to another student's case (IDOR) | 4 | 5 | 20 | SR-06, 404 responses, audit | Low (3) |
 | R-2 | Credential guessing / stuffing | 4 | 4 | 16 | SR-01/02/03, generic errors | Medium (8) – no MFA |
 | R-3 | Disclosure by database/file theft | 2 | 5 | 10 | SR-08/09, 0600 files | Medium (6) – category + identity data unencrypted; key on same host |
-| R-4 | Insider misuse by staff (browsing sensitive cases) | 3 | 5 | 15 | Audit of every view, admin review | Medium (8) – detective, not preventive |
+| R-4 | Insider misuse by staff (browsing sensitive cases) | 3 | 5 | 15 | Audit of every view and change; admin-only audit review (staff/admin may read all requests by design) | Medium (8) – detective, not preventive |
 | R-5 | Stored XSS in case text | 3 | 4 | 12 | Autoescape, CSP | Low (2) |
 | R-6 | CSRF changing case state | 3 | 3 | 9 | SR-12, SameSite=Lax | Low (2) |
 | R-7 | Audit log tampering | 2 | 4 | 8 | Triggers + HMAC chain | Low (4) – attacker with key + file access could rebuild |
