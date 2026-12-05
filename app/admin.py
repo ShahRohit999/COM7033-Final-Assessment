@@ -5,7 +5,7 @@ import sqlite3
 from flask import (Blueprint, abort, flash, g, redirect, render_template,
                    request, url_for)
 
-from . import audit, cases_repo, security, users_repo, validators
+from . import audit, cases_repo, credentials, security, users_repo, validators
 from .constants import PER_PAGE, ROLES
 from .security import roles_required
 from .utils import parse_page
@@ -13,11 +13,7 @@ from .utils import parse_page
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
 
-def _temp_password_page(user_id, email):
-    """Show a one-time temporary password directly in the response (never stored in session/flash)."""
-    temp = secrets.token_urlsafe(12)
-    users_repo.set_password(user_id, security.hash_password(temp), must_change=True)
-    return render_template("admin/temp_password.html", email=email, temp_password=temp)
+_temp_password_page = credentials.temp_password_page
 
 
 @bp.route("/users")
@@ -26,9 +22,12 @@ def users():
     page = parse_page(request.args.get("page"))
     role = request.args.get("role", "")
     role = role if role in ROLES else None
-    rows, total = users_repo.list_users(role=role, limit=PER_PAGE, offset=(page - 1) * PER_PAGE)
+    q = (request.args.get("q") or "").strip()[:80]
+    rows, total = users_repo.list_users(role=role, q=q or None, limit=PER_PAGE, offset=(page - 1) * PER_PAGE)
+    workload = {r["id"]: cases_repo.count_open_for_staff(r["id"]) for r in rows if r["role"] == "staff"}
+    args = {k: v for k, v in (("role", role), ("q", q)) if v}
     return render_template("admin/users.html", users=rows, total=total, page=page,
-                           pages=max(1, -(-total // PER_PAGE)), args={"role": role} if role else {})
+                           pages=max(1, -(-total // PER_PAGE)), args=args, q=q, workload=workload)
 
 
 @bp.route("/users/new", methods=["GET", "POST"])
@@ -57,7 +56,36 @@ def create_user():
 @roles_required("admin")
 def user_detail(user_id):
     user = users_repo.get_user(user_id) or abort(404)
-    return render_template("admin/user_detail.html", u=user)
+    open_cases = cases_repo.count_open_for_staff(user_id) if user["role"] == "staff" else None
+    return render_template("admin/user_detail.html", u=user, open_cases=open_cases)
+
+
+@bp.route("/users/<int:user_id>/edit", methods=["GET", "POST"])
+@roles_required("admin")
+@security.rate_limit("admin_action", per_user=True)
+def edit_user(user_id):
+    """Administrators control all staff/admin details (and any student's)."""
+    user = users_repo.get_user(user_id) or abort(404)
+    form = {"full_name": user["full_name"], "email": user["email"],
+            "student_id": user["student_id"] or "", "course": user["course"] or ""}
+    errors = []
+    if request.method == "POST":
+        form = {k: request.form.get(k, "") for k in form}
+        clean, errors = validators.validate_profile(request.form, user["role"])
+        if not errors:
+            changed = [k for k in ("full_name", "email", "student_id", "course")
+                       if (clean[k] or "") != (user[k] or "")]
+            try:
+                users_repo.update_profile(user_id, full_name=clean["full_name"], email=clean["email"],
+                                          student_id=clean["student_id"], course=clean["course"])
+            except sqlite3.IntegrityError:
+                errors = ["Another account already uses that email address or student ID."]
+            else:
+                audit.log("user.update", target_type="user", target_id=user_id,
+                          detail="fields=" + (",".join(changed) or "none"))
+                flash("Details updated." if changed else "No changes were made.", "success" if changed else "info")
+                return redirect(url_for("admin.user_detail", user_id=user_id))
+    return render_template("admin/user_edit.html", form=form, errors=errors, u=user)
 
 
 def _guard_self_and_last_admin(target):

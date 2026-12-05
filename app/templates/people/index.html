@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, approval_badge, pager %}
+{% block title %}Students{% endblock %}
+{% block content %}
+<div class="actions"><div><h1>Student accounts</h1>
+  <p class="lead">{{ total }} student{{ '' if total == 1 else 's' }}{% if pending_students %} &middot; <strong>{{ pending_students }} awaiting approval</strong>{% endif %}</p></div>
+  <a class="btn" href="{{ url_for('people.create') }}">Add student</a></div>
+<form class="card filters" method="get" action="{{ url_for('people.index') }}">
+  <div><label for="q">Search name, email or student ID</label><input id="q" name="q" type="text" maxlength="80" value="{{ q }}"></div>
+  <div><label for="approval">Registration</label><select id="approval" name="approval"><option value="">All</option>
+    {% for a in APPROVAL_STATES %}<option value="{{ a }}" {{ 'selected' if approval == a }}>{{ a|capitalize }}</option>{% endfor %}</select></div>
+  <div><button class="btn btn-sm" type="submit">Search</button></div>
+</form>
+<div class="card">
+  {% if students %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Name</th><th>Student ID</th><th>Course</th><th>Email</th><th>Registration</th><th>Account</th><th>Requests</th><th></th></tr></thead>
+    <tbody>{% for s in students %}
+      <tr class="{{ 'row-pending' if s.approval_status == 'pending' }}">
+        <td><a href="{{ url_for('people.detail', user_id=s.id) }}">{{ s.full_name }}</a></td>
+        <td>{{ s.student_id }}</td><td>{{ s.course }}</td><td>{{ s.email }}</td>
+        <td>{{ approval_badge(s.approval_status) }}</td>
+        <td>{{ 'Active' if s.is_active else 'Disabled' }}</td><td>{{ case_counts[s.id] }}</td>
+        <td><div class="row-actions">
+          {% if s.approval_status == 'pending' %}
+          <form method="post" action="{{ url_for('people.approval', user_id=s.id) }}">{{ csrf() }}
+            <input type="hidden" name="decision" value="approved"><input type="hidden" name="filter" value="{{ approval }}">
+            <button class="btn btn-sm" type="submit">Approve</button></form>
+          {% endif %}
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('people.detail', user_id=s.id) }}">Manage</a>
+        </div></td></tr>{% endfor %}
+    </tbody></table></div>
+  {{ pager(page, pages, 'people.index', args) }}
+  {% else %}<p class="muted">No students found.</p>{% endif %}
+</div>
+{% endblock %}

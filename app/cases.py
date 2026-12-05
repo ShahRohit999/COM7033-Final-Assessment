@@ -3,7 +3,7 @@ from flask import (Blueprint, abort, flash, g, redirect, render_template,
                    request, url_for)
 
 from . import audit, cases_repo, policy, security, users_repo, validators
-from .constants import CATEGORIES, PER_PAGE, PRIORITIES, STATUSES
+from .constants import CATEGORIES, DECISIONS, PER_PAGE, PRIORITIES, STATUSES
 from .security import decrypt_field, encrypt_field, login_required, roles_required
 from .utils import parse_page
 
@@ -42,12 +42,15 @@ def index():
             kwargs["status"] = args["status"] = status
         if category in CATEGORIES:
             kwargs["category"] = args["category"] = category
-        if assigned == "me" and role == "staff":
+        if assigned == "me":
             kwargs["assigned_staff_id"] = g.user["id"]
             args["assigned"] = "me"
         elif assigned == "unassigned":
             kwargs["unassigned"] = True
             args["assigned"] = "unassigned"
+        decision = request.args.get("decision", "")
+        if decision in DECISIONS:
+            kwargs["decision"] = args["decision"] = decision
         if request.args.get("archived") == "1":
             kwargs["include_archived"] = True
             args["archived"] = "1"
@@ -56,7 +59,7 @@ def index():
     names = users_repo.get_names([r["student_user_id"] for r in rows] + [r["assigned_staff_id"] for r in rows])
     items = [{
         "id": r["id"], "category": r["category"], "status": r["status"], "priority": r["priority"],
-        "updated_at": r["updated_at"], "archived": bool(r["is_archived"]),
+        "updated_at": r["updated_at"], "archived": bool(r["is_archived"]), "decision": r["decision"],
         "title": decrypt_field(r["title_enc"]) if policy.can_read_content(g.user, r) else None,
         "student": names.get(r["student_user_id"]),
         "assigned": names.get(r["assigned_staff_id"]),
@@ -130,7 +133,9 @@ def view(case_id):
     audit.log("case.view", target_type="case", target_id=case_id, detail="content" if show_content else "metadata")
 
     ctx = {
-        "case": case, "show_content": show_content, "show_notes": role == "staff",
+        "case": case, "show_content": show_content, "show_notes": policy.is_staff_like(g.user),
+        "can_staff_edit": policy.can_staff_edit(g.user, case), "can_decide": policy.can_decide(g.user, case),
+        "decision_reason": None, "decided_by": None,
         "student": users_repo.get_user(case["student_user_id"]),
         "assigned": users_repo.get_user(case["assigned_staff_id"]),
         "can_edit": policy.can_edit_request(g.user, case), "can_withdraw": policy.can_withdraw(g.user, case),
@@ -147,7 +152,11 @@ def view(case_id):
                             "created_at": m["created_at"],
                             "author": names[m["author_id"]]["full_name"] if m["author_id"] in names else "Unknown"}
                            for m in msgs]
-    if role == "staff":
+    if case["decision"] != "Pending":
+        if case.get("decision_reason_enc"):
+            ctx["decision_reason"] = decrypt_field(case["decision_reason_enc"])
+        ctx["decided_by"] = users_repo.get_user(case["decided_by"])
+    if policy.is_staff_like(g.user):
         notes = cases_repo.list_notes(case_id)
         names = users_repo.get_names([n["author_id"] for n in notes])
         ctx["notes"] = [{"body": decrypt_field(n["note_enc"]), "created_at": n["created_at"],
@@ -162,7 +171,7 @@ def view(case_id):
 @security.rate_limit("write", per_user=True)
 def reply(case_id):
     case = _load_case(case_id)
-    if g.user["role"] == "admin" or not policy.can_reply(g.user, case):
+    if not policy.can_reply(g.user, case):
         _deny(case_id, "reply not permitted")
     body, errors = validators.validate_message(request.form.get("body"), "Reply")
     if errors:
@@ -173,9 +182,9 @@ def reply(case_id):
     # Workflow automation keeps status truthful without extra clicks.
     if g.user["role"] == "student" and case["status"] == "Awaiting Student":
         cases_repo.set_status(case_id, "In Progress")
-    if g.user["role"] == "staff" and case["status"] == "New":
+    if policy.is_staff_like(g.user) and case["status"] == "New":
         cases_repo.set_status(case_id, "In Progress")
-        if case["assigned_staff_id"] is None:
+        if case["assigned_staff_id"] is None and g.user["role"] == "staff":
             cases_repo.set_assigned(case_id, g.user["id"])
             audit.log("case.assign", target_type="case", target_id=case_id, detail="auto-assigned on first reply")
     flash("Reply sent.", "success")
@@ -183,7 +192,7 @@ def reply(case_id):
 
 
 @bp.route("/<int:case_id>/note", methods=["POST"])
-@roles_required("staff")
+@roles_required("staff", "admin")
 @security.rate_limit("write", per_user=True)
 def add_note(case_id):
     case = _load_case(case_id)
@@ -205,24 +214,20 @@ def add_note(case_id):
 @roles_required("staff", "admin")
 def manage(case_id):
     case = _load_case(case_id)
-    role = g.user["role"]
     if case["is_archived"]:
         flash("Restore the case before changing it.", "error")
         return redirect(url_for("cases.view", case_id=case_id))
-    if role == "admin" and ("status" in request.form or "priority" in request.form):
-        _deny(case_id, "admin attempted to change status/priority")
 
     changes = []
-    if role == "staff":
-        status, priority = request.form.get("status"), request.form.get("priority")
-        if status not in STATUSES or priority not in PRIORITIES:
-            abort(400)
-        if status != case["status"]:
-            cases_repo.set_status(case_id, status)
-            changes.append(("case.status_change", f"{case['status']} -> {status}"))
-        if priority != case["priority"]:
-            cases_repo.set_priority(case_id, priority)
-            changes.append(("case.priority_change", f"{case['priority']} -> {priority}"))
+    status, priority = request.form.get("status"), request.form.get("priority")
+    if status not in STATUSES or priority not in PRIORITIES:
+        abort(400)
+    if status != case["status"]:
+        cases_repo.set_status(case_id, status)
+        changes.append(("case.status_change", f"{case['status']} -> {status}"))
+    if priority != case["priority"]:
+        cases_repo.set_priority(case_id, priority)
+        changes.append(("case.priority_change", f"{case['priority']} -> {priority}"))
 
     raw = request.form.get("assigned_staff_id", "")
     if raw == "":
@@ -259,4 +264,68 @@ def archive(case_id):
         cases_repo.set_archived(case_id, True)
         audit.log("case.archive", target_type="case", target_id=case_id)
         flash("Case archived.", "success")
+    return redirect(url_for("cases.view", case_id=case_id))
+
+
+# --------------------------------------------------------------------------- staff/admin: correct request details
+@bp.route("/<int:case_id>/staff-edit", methods=["GET", "POST"])
+@roles_required("staff", "admin")
+@security.rate_limit("write", per_user=True)
+def staff_edit(case_id):
+    """Staff/admin correct a student's request. The student is told on the case timeline; the audit log records
+    which fields changed (never their content)."""
+    case = _load_case(case_id)
+    if not policy.can_staff_edit(g.user, case):
+        flash("Restore the case before editing it.", "error")
+        return redirect(url_for("cases.view", case_id=case_id))
+    old = {"category": case["category"], "title": decrypt_field(case["title_enc"]),
+           "description": decrypt_field(case["description_enc"])}
+    form, errors = dict(old), []
+    if request.method == "POST":
+        form = {k: request.form.get(k, "") for k in ("category", "title", "description")}
+        clean, errors = validators.validate_case(request.form)
+        if not errors:
+            changed = [k for k in ("category", "title", "description") if clean[k] != old[k]]
+            if changed:
+                cases_repo.update_student_fields(case_id, clean["category"], encrypt_field(clean["title"]),
+                                                 encrypt_field(clean["description"]))
+                cases_repo.add_message(case_id, g.user["id"], g.user["role"], encrypt_field(
+                    "Student Support updated the details of this request (" + ", ".join(changed) + ")."))
+                audit.log("case.staff_edit", target_type="case", target_id=case_id, detail="fields=" + ",".join(changed))
+                flash("Request details updated and the student has been notified on the timeline.", "success")
+            else:
+                flash("No changes were made.", "info")
+            return redirect(url_for("cases.view", case_id=case_id))
+    return render_template("cases/form.html", form=form, errors=errors, editing=True, case_id=case_id, staff_edit=True)
+
+
+# --------------------------------------------------------------------------- staff/admin: approve / reject
+@bp.route("/<int:case_id>/decision", methods=["POST"])
+@roles_required("staff", "admin")
+@security.rate_limit("write", per_user=True)
+def decide(case_id):
+    """Approve or reject a request (with a reason the student can see), or reopen the decision."""
+    case = _load_case(case_id)
+    if not policy.can_decide(g.user, case):
+        flash("Restore the case before deciding it.", "error")
+        return redirect(url_for("cases.view", case_id=case_id))
+    decision = request.form.get("decision")
+    if decision not in DECISIONS:
+        abort(400)
+    reason_enc = None
+    if decision != "Pending":
+        reason, errors = validators.validate_reason(request.form.get("reason"), "Reason for the decision")
+        if errors:
+            flash(errors[0], "error")
+            return redirect(url_for("cases.view", case_id=case_id))
+        reason_enc = encrypt_field(reason)
+    old = case["decision"]
+    cases_repo.set_decision(case_id, decision, reason_enc, g.user["id"])
+    # Keep the workflow status consistent with the decision.
+    if decision == "Approved" and case["status"] == "New":
+        cases_repo.set_status(case_id, "In Progress")
+    elif decision == "Rejected" and case["status"] != "Closed":
+        cases_repo.set_status(case_id, "Closed")
+    audit.log("case.decision", target_type="case", target_id=case_id, detail=f"{old} -> {decision}")
+    flash(f"Request marked {decision.lower()}.", "success")
     return redirect(url_for("cases.view", case_id=case_id))

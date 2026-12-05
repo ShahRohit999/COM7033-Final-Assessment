@@ -13,9 +13,13 @@
   {% for s in STATUSES %}
   <div class="card stat"><div class="num">{{ counts[s] }}</div><div class="label">{{ s }}{% if current_user.role != 'student' %} (all active cases){% endif %}</div></div>
   {% endfor %}
+  {% if current_user.role in ('staff', 'admin') %}
+  <div class="card stat"><div class="num">{{ unassigned }}</div><div class="label">Unassigned open requests</div></div>
+  <div class="card stat"><div class="num">{{ pending_decisions }}</div><div class="label">Requests awaiting a decision</div></div>
+  <div class="card stat"><div class="num">{{ pending_students }}</div><div class="label"><a href="{{ url_for('people.index', approval='pending') }}">Student registrations awaiting approval</a></div></div>
+  {% endif %}
   {% if current_user.role == 'staff' %}
-  <div class="card stat"><div class="num">{{ unassigned }}</div><div class="label">Unassigned open cases</div></div>
-  <div class="card stat"><div class="num">{{ mine['New'] + mine['In Progress'] + mine['Awaiting Student'] }}</div><div class="label">Open cases assigned to you</div></div>
+  <div class="card stat"><div class="num">{{ mine['New'] + mine['In Progress'] + mine['Awaiting Student'] }}</div><div class="label">Open requests assigned to you</div></div>
   {% endif %}
   {% if current_user.role == 'admin' %}
   <div class="card stat"><div class="num">{{ users['student'] }} / {{ users['staff'] }} / {{ users['admin'] }}</div><div class="label">Active students / staff / admins</div></div>
@@ -39,9 +43,13 @@
   <a class="btn btn-secondary" href="{{ url_for('cases.index') }}">View all</a></div>
 </div>
 {% else %}
-<div class="actions"><a class="btn" href="{{ url_for('cases.index') }}">Open case queue</a>
-  {% if current_user.role == 'admin' %}<a class="btn btn-secondary" href="{{ url_for('admin.users') }}">Manage users</a>
+<div class="actions"><a class="btn" href="{{ url_for('cases.index') }}">Open request queue</a>
+  <a class="btn btn-secondary" href="{{ url_for('people.index') }}">Manage students</a>
+  {% if current_user.role == 'admin' %}<a class="btn btn-secondary" href="{{ url_for('admin.users') }}">Manage staff &amp; users</a>
   <a class="btn btn-secondary" href="{{ url_for('admin.audit_log') }}">Review audit log</a>{% endif %}
 </div>
+{% if current_user.role == 'admin' %}
+<p class="storage-note">Data stores: <strong>SQLite</strong> (accounts, audit log) &middot; <strong>{{ storage.cases }}</strong> (support requests){% if storage.kind == 'local' %}. Set <code>MONGODB_URI</code> to use MongoDB.{% endif %}</p>
+{% endif %}
 {% endif %}
 {% endblock %}

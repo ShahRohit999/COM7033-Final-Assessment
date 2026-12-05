@@ -126,7 +126,8 @@ def load_user():
         return
     from . import users_repo
     user = users_repo.get_user(uid)
-    if user is None or not user["is_active"] or user["token_version"] != session.get("tv"):
+    if (user is None or not user["is_active"] or user["approval_status"] != "approved"
+            or user["token_version"] != session.get("tv")):
         session.clear()
         return
     session["last_seen"] = now

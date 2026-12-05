@@ -1,33 +1,32 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf, status_badge, priority_badge %}
+{% from "_macros.html" import csrf, status_badge, priority_badge, decision_badge %}
 {% block title %}{{ case.id|ref }}{% endblock %}
 {% block content %}
-<p class="small"><a href="{{ url_for('cases.index') }}">&larr; Back to {{ 'my requests' if current_user.role == 'student' else 'case queue' }}</a></p>
+{% set is_staff = current_user.role in ('staff', 'admin') %}
+<p class="small"><a href="{{ url_for('cases.index') }}">&larr; Back to {{ 'my requests' if not is_staff else 'request queue' }}</a></p>
 <h1>{{ case.id|ref }}{% if title %}: {{ title }}{% endif %}</h1>
-<p>{{ status_badge(case.status) }} {% if current_user.role != 'student' %}{{ priority_badge(case.priority) }}{% endif %}
+<p>{{ status_badge(case.status) }} {% if is_staff %}{{ priority_badge(case.priority) }}{% endif %}
+  {{ decision_badge(case.decision) }}
   {% if case.is_archived %}<span class="badge badge-archived">Archived</span>{% endif %}</p>
 
 <div class="grid grid-2">
   <div>
     <div class="card">
       <h2>Request</h2>
-      {% if show_content %}
-        <p class="prose">{{ description }}</p>
-      {% else %}
-        <div class="alert alert-info">Case content is hidden from administrators. Administrators manage assignment and retention only.</div>
-      {% endif %}
+      <p class="prose">{{ description }}</p>
       <hr>
       <dl class="meta">
-        <dt>Student</dt><dd>{{ student.full_name }} ({{ student.student_id }})</dd>
+        <dt>Student</dt><dd>{% if is_staff %}<a href="{{ url_for('people.detail', user_id=student.id) }}">{{ student.full_name }}</a>{% else %}{{ student.full_name }}{% endif %} ({{ student.student_id }})</dd>
         <dt>Course</dt><dd>{{ student.course }}</dd>
         <dt>Category</dt><dd>{{ case.category }}</dd>
         <dt>Submitted</dt><dd>{{ case.submitted_at|dt }}</dd>
         <dt>Last updated</dt><dd>{{ case.updated_at|dt }}</dd>
         <dt>Assigned to</dt><dd>{{ assigned.full_name if assigned else 'Not yet assigned' }}</dd>
       </dl>
-      {% if can_edit or can_withdraw %}
+      {% if can_edit or can_withdraw or can_staff_edit %}
       <div class="actions">
         {% if can_edit %}<a class="btn btn-secondary btn-sm" href="{{ url_for('cases.edit', case_id=case.id) }}">Edit request</a>{% endif %}
+        {% if can_staff_edit %}<a class="btn btn-secondary btn-sm" href="{{ url_for('cases.staff_edit', case_id=case.id) }}">Edit request details</a>{% endif %}
         {% if can_withdraw %}
         <form method="post" action="{{ url_for('cases.withdraw', case_id=case.id) }}">{{ csrf() }}
           <button class="btn btn-danger btn-sm" type="submit">Withdraw request</button></form>
@@ -36,11 +35,20 @@
       {% endif %}
     </div>
 
-    {% if show_content %}
+    {% if case.decision != 'Pending' %}
+    <div class="card decision-box is-{{ case.decision|lower }}">
+      <h2>Decision: {{ case.decision }}</h2>
+      {% if decision_reason %}<p class="prose">{{ decision_reason }}</p>{% endif %}
+      <p class="muted small">{% if decided_by %}Decided by {{ decided_by.full_name }}{% endif %}{% if case.decided_at %} on {{ case.decided_at|dt }}{% endif %}</p>
+    </div>
+    {% elif not is_staff %}
+    <div class="card"><p class="muted">Your request is waiting for a decision from Student Support.</p></div>
+    {% endif %}
+
     <div class="card">
       <h2>Conversation</h2>
       {% for m in messages %}
-        <div class="msg from-{{ 'staff' if m.role == 'staff' else 'student' }}">
+        <div class="msg from-{{ 'staff' if m.role in ('staff', 'admin') else 'student' }}">
           <header><strong>{{ m.author }}</strong> <span class="badge badge-role">{{ m.role }}</span> &middot; {{ m.created_at|dt }}</header>
           <div class="prose">{{ m.body }}</div>
         </div>
@@ -55,23 +63,34 @@
         <p class="muted small">This request is closed. Submit a new request if you need further help.</p>
       {% endif %}
     </div>
-    {% endif %}
   </div>
 
-  {% if current_user.role in ('staff', 'admin') %}
+  {% if is_staff %}
   <aside>
+    {% if can_decide %}
+    <div class="card staff-only">
+      <h2>Approve or reject</h2>
+      <form method="post" action="{{ url_for('cases.decide', case_id=case.id) }}">{{ csrf() }}
+        <label for="reason">Reason (shown to the student)</label>
+        <textarea id="reason" name="reason" maxlength="1000"></textarea>
+        <div class="actions">
+          <button class="btn btn-sm" type="submit" name="decision" value="Approved">Approve</button>
+          <button class="btn btn-danger btn-sm" type="submit" name="decision" value="Rejected">Reject</button>
+          {% if case.decision != 'Pending' %}<button class="btn btn-secondary btn-sm" type="submit" name="decision" value="Pending">Reopen decision</button>{% endif %}
+        </div>
+      </form>
+    </div>
+    {% endif %}
     <div class="card staff-only">
       <h2>Manage case</h2>
       {% if case.is_archived %}
         <p class="muted">Archived cases are read-only.</p>
       {% else %}
       <form method="post" action="{{ url_for('cases.manage', case_id=case.id) }}">{{ csrf() }}
-        {% if current_user.role == 'staff' %}
         <label for="status">Status</label>
         <select id="status" name="status">{% for s in STATUSES %}<option {{ 'selected' if s == case.status }}>{{ s }}</option>{% endfor %}</select>
         <label for="priority">Priority</label>
         <select id="priority" name="priority">{% for p in PRIORITIES %}<option {{ 'selected' if p == case.priority }}>{{ p }}</option>{% endfor %}</select>
-        {% endif %}
         <label for="assigned_staff_id">Assigned staff</label>
         <select id="assigned_staff_id" name="assigned_staff_id">
           <option value="">Unassigned</option>
@@ -89,10 +108,9 @@
       </form>
     </div>
 
-    {% if current_user.role == 'staff' %}
     <div class="card staff-only">
       <h2>Internal notes</h2>
-      <p class="muted small">Staff only. Never shown to the student.</p>
+      <p class="muted small">Staff and administrators only. Never shown to the student.</p>
       {% for n in notes %}
         <div class="note"><div class="small muted"><strong>{{ n.author }}</strong> &middot; {{ n.created_at|dt }}</div>
           <div class="prose">{{ n.body }}</div></div>
@@ -105,7 +123,6 @@
       </form>
       {% endif %}
     </div>
-    {% endif %}
 
     {% if current_user.role == 'admin' and case.is_archived %}
     <div class="card staff-only">

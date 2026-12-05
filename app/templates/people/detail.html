@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, approval_badge, status_badge, decision_badge %}
+{% block title %}{{ s.full_name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{{ url_for('people.index') }}">&larr; All students</a></p>
+<h1>{{ s.full_name }}</h1>
+<p>{{ approval_badge(s.approval_status) }} <span class="badge badge-role">{{ 'Active' if s.is_active else 'Disabled' }}</span></p>
+<div class="grid grid-2">
+  <div>
+    <div class="card">
+      <h2>Student details</h2>
+      <dl class="meta">
+        <dt>Student ID</dt><dd>{{ s.student_id }}</dd><dt>Course</dt><dd>{{ s.course }}</dd>
+        <dt>Email</dt><dd>{{ s.email }}</dd>
+        <dt>Registered</dt><dd>{{ s.created_at|dt }}</dd>
+        <dt>Last sign-in</dt><dd>{{ s.last_login_at|dt if s.last_login_at else 'Never' }}</dd>
+        {% if s.approved_at %}<dt>Reviewed</dt><dd>{{ s.approved_at|dt }}{% if approver %} by {{ approver.full_name }}{% endif %}</dd>{% endif %}
+        {% if s.approval_note %}<dt>Note</dt><dd>{{ s.approval_note }}</dd>{% endif %}
+      </dl>
+      <div class="actions"><a class="btn btn-secondary btn-sm" href="{{ url_for('people.edit', user_id=s.id) }}">Edit details</a></div>
+    </div>
+    <div class="card">
+      <h2>Support requests ({{ total_cases }})</h2>
+      {% if cases %}
+      <div class="table-wrap"><table>
+        <thead><tr><th>Ref</th><th>Title</th><th>Category</th><th>Status</th><th>Decision</th><th>Updated</th></tr></thead>
+        <tbody>{% for c in cases %}
+          <tr><td><a href="{{ url_for('cases.view', case_id=c.id) }}">{{ c.id|ref }}</a></td><td>{{ c.title }}</td><td>{{ c.category }}</td>
+            <td>{{ status_badge(c.status) }}</td><td>{{ decision_badge(c.decision) }}</td><td>{{ c.updated_at|dt }}</td></tr>{% endfor %}
+        </tbody></table></div>
+      {% else %}<p class="muted">This student has not submitted any requests.</p>{% endif %}
+    </div>
+  </div>
+  <aside>
+    <div class="card staff-only">
+      <h2>Registration approval</h2>
+      {% if s.approval_status != 'approved' %}
+      <form method="post" action="{{ url_for('people.approval', user_id=s.id) }}">{{ csrf() }}
+        <input type="hidden" name="decision" value="approved"><input type="hidden" name="back" value="detail">
+        <button class="btn btn-sm" type="submit">Approve registration</button></form><hr>
+      {% endif %}
+      {% if s.approval_status != 'rejected' %}
+      <form method="post" action="{{ url_for('people.approval', user_id=s.id) }}">{{ csrf() }}
+        <input type="hidden" name="decision" value="rejected"><input type="hidden" name="back" value="detail">
+        <label for="note">Reason for rejection</label><textarea id="note" name="note" maxlength="1000" required></textarea>
+        <div class="actions"><button class="btn btn-danger btn-sm" type="submit">Reject registration</button></div></form>
+      {% endif %}
+    </div>
+    <div class="card staff-only">
+      <h2>Account</h2>
+      <form method="post" action="{{ url_for('people.set_active', user_id=s.id) }}">{{ csrf() }}
+        <input type="hidden" name="active" value="{{ 0 if s.is_active else 1 }}">
+        <button class="btn {{ 'btn-danger' if s.is_active else '' }} btn-sm" type="submit">{{ 'Disable account' if s.is_active else 'Enable account' }}</button></form>
+      <hr>
+      <form method="post" action="{{ url_for('people.reset_password', user_id=s.id) }}">{{ csrf() }}
+        <button class="btn btn-secondary btn-sm" type="submit">Generate temporary password</button></form>
+    </div>
+  </aside>
+</div>
+{% endblock %}
