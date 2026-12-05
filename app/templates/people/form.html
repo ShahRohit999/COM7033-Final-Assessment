@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, errors as show_errors %}
+{% block title %}{{ 'Add student' if creating else 'Edit student' }}{% endblock %}
+{% block content %}
+<div class="card form-narrow">
+  <h1>{{ 'Add student' if creating else 'Edit student details' }}</h1>
+  <p class="lead">{% if creating %}The account is approved immediately. A one-time temporary password is generated and must be changed at first sign-in.{% else %}Changes are recorded in the audit log.{% endif %}</p>
+  {{ show_errors(errors) }}
+  <form method="post" action="{{ url_for('people.create') if creating else url_for('people.edit', user_id=s.id) }}">{{ csrf() }}
+    <label for="full_name">Full name</label><input id="full_name" name="full_name" type="text" required maxlength="100" value="{{ form.get('full_name', '') }}">
+    <label for="email">Email</label><input id="email" name="email" type="email" required maxlength="254" value="{{ form.get('email', '') }}">
+    <div class="form-row">
+      <div><label for="student_id">Student ID</label><input id="student_id" name="student_id" type="text" required maxlength="12" value="{{ form.get('student_id', '') }}"></div>
+      <div><label for="course">Course</label><input id="course" name="course" type="text" required maxlength="120" value="{{ form.get('course', '') }}"></div>
+    </div>
+    <div class="actions"><button class="btn" type="submit">{{ 'Create student' if creating else 'Save changes' }}</button>
+      <a class="btn btn-secondary" href="{{ url_for('people.index') if creating else url_for('people.detail', user_id=s.id) }}">Cancel</a></div>
+  </form>
+</div>
+{% endblock %}

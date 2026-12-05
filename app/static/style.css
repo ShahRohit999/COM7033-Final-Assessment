@@ -100,3 +100,15 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--muted)
 
 .portal-title { margin: 28px 0 14px; font-size: 1.15rem; }
 .portals .actions { margin-top: 14px; }
+
+/* --- site title, decisions, approvals */
+.hero .site-title { font-size: clamp(2.2rem, 6vw, 3.6rem); line-height: 1.08; letter-spacing: -.02em; margin: 0 0 10px; max-width: 900px; }
+.hero .tagline { font-size: 1.25rem; font-weight: 600; color: #9fe3e0; margin: 0 0 12px; }
+.count-badge { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 999px; background: #f2b84b; color: #3a2600; font-size: .75rem; font-weight: 700; text-align: center; }
+.decision-pending { background: #eef1f6; color: var(--muted); } .decision-approved { background: var(--ok-bg); color: var(--ok); } .decision-rejected { background: var(--err-bg); color: var(--err); }
+.approval-pending { background: var(--warn-bg); color: var(--warn); } .approval-approved { background: var(--ok-bg); color: var(--ok); } .approval-rejected { background: var(--err-bg); color: var(--err); }
+tr.row-pending td { background: #fffbf0; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; } .row-actions form { margin: 0; }
+.decision-box { border-left: 4px solid var(--line); padding-left: 14px; }
+.decision-box.is-approved { border-color: var(--ok); } .decision-box.is-rejected { border-color: var(--err); }
+.storage-note { color: var(--muted); font-size: .9rem; }

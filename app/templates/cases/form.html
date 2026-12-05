@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf, errors as show_errors %}
-{% block title %}{{ 'Edit request' if editing else 'New request' }}{% endblock %}
+{% block title %}{{ 'Edit request details' if staff_edit else ('Edit request' if editing else 'New request') }}{% endblock %}
 {% block content %}
 <div class="card card-wide">
-  <h1>{{ 'Edit your request' if editing else 'Submit a support request' }}</h1>
-  <p class="lead">Share as much detail as you are comfortable with. Only you and the support team can read this.</p>
+  <h1>{{ 'Edit request details' if staff_edit else ('Edit your request' if editing else 'Submit a support request') }}</h1>
+  <p class="lead">{% if staff_edit %}You are correcting a student's request. They will be told on the case timeline which parts changed.{% else %}Share as much detail as you are comfortable with. Only you and the support team can read this.{% endif %}</p>
   {{ show_errors(errors) }}
-  <form method="post" action="{{ url_for('cases.edit', case_id=case_id) if editing else url_for('cases.new') }}">
+  <form method="post" action="{{ url_for('cases.staff_edit', case_id=case_id) if staff_edit else (url_for('cases.edit', case_id=case_id) if editing else url_for('cases.new')) }}">
     {{ csrf() }}
     <label for="category">Category</label>
     <select id="category" name="category" required>

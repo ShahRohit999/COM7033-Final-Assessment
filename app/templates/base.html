@@ -10,7 +10,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="container header-inner">
-    <a class="brand" href="{{ url_for('main.index') }}"><span class="brand-mark" aria-hidden="true">+</span> Student Support</a>
+    <a class="brand" href="{{ url_for('main.index') }}"><span class="brand-mark" aria-hidden="true">+</span> Student Support CMS</a>
     <nav aria-label="Main navigation">
       {% if current_user %}
         <a href="{{ url_for('main.dashboard') }}">Dashboard</a>
@@ -18,10 +18,11 @@
           <a href="{{ url_for('cases.index') }}">My requests</a>
           <a href="{{ url_for('cases.new') }}">New request</a>
         {% else %}
-          <a href="{{ url_for('cases.index') }}">Cases</a>
+          <a href="{{ url_for('cases.index') }}">Requests</a>
+          <a href="{{ url_for('people.index') }}">Students{% if pending_students %} <span class="count-badge" title="Registrations awaiting approval">{{ pending_students }}</span>{% endif %}</a>
         {% endif %}
         {% if current_user.role == 'admin' %}
-          <a href="{{ url_for('admin.users') }}">Users</a>
+          <a href="{{ url_for('admin.users') }}">Staff &amp; users</a>
           <a href="{{ url_for('admin.audit_log') }}">Audit log</a>
         {% endif %}
         <a href="{{ url_for('auth.change_password') }}">Account</a>
