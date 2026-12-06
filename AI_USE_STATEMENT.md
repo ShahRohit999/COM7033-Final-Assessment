@@ -13,5 +13,5 @@ Anthropic. (2026). *Claude Sonnet 5.5* [Large language model]. https://claude.ai
 
 ## Evidence
 
-The full AI conversation is included as evidence in `docs/ai_chat_evidence/` (export the chat and place it there),
+The full AI conversation is included as evidence in `docs/ai_chat_evidence/`,
 as required by the assessment brief.
