@@ -66,7 +66,7 @@ Third-party security components used: `cryptography` (Fernet authenticated encry
 * **Safeguarding.** A support system can receive disclosures of risk to life. Every page carries emergency and Samaritans contact details, but the service needs a human out-of-hours escalation policy – software cannot replace it.
 * **Equality and accessibility.** Disability support users must be able to use the service. The UI uses semantic markup, labelled fields, visible focus and works without JavaScript; formal accessibility testing (WCAG 2.2 AA) is still required.
 * **Legal frame (to be confirmed with the university's Data Protection Officer):** UK GDPR and the Data Protection Act 2018 (lawful basis, special-category conditions, Article 32 security, data-subject rights, DPIA before go-live), the Equality Act 2010, and the Computer Misuse Act 1990, which is part of why unauthorised access is logged.
-* **Responsible AI use.** Parts of this project were produced with generative-AI assistance; see `../AI_USE_STATEMENT.md`.
+* **Responsible AI use.** Most of the code, tests and documentation were generated with Claude under my direction; see `../AI_USE_STATEMENT.md`.
 
 ## 7. Recommended next steps (priority order)
 
