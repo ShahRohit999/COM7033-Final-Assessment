@@ -136,4 +136,4 @@ the [deployment guide](docs/06_deployment_guide.md) and the [`Dockerfile`](Docke
 
 See [`AI_USE_STATEMENT.md`](AI_USE_STATEMENT.md).
 
-Improve Project Documentation
+Improved Project Documentation
